@@ -78,6 +78,7 @@ namespace SVT_UN.UI
         private ViewerDataset _excelDataset;
         private DataViewerWindow _sqlWindow;
         private DataViewerWindow _excelWindow;
+        private JsonElement? _lastSchemaAuditJson;
         private JsonElement? _lastSchemaCatalog;
         private JsonElement? _lastServiceTerritoryBounds;
         private JsonElement? _lastProfileJson;
@@ -104,7 +105,7 @@ namespace SVT_UN.UI
             InitLookupLists();
             InitMessageSpecs();
             InitCommands();
-            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.1 đã khởi tạo (Live SDE Fast-Audit, Locale-Safe, Multi-Batch, Zero-Leak 2 tầng & Session Persistence).");
+            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.2 đã khởi tạo (Multi-File + Thêm, Gate Reset, Schema Cache, DRY-RUN/COMMIT Parity & Zero-Leak).");
         }
 
         public static void Show(int tabIndex)
@@ -173,9 +174,62 @@ namespace SVT_UN.UI
         public string SqlInputPath { get => _sqlInputPath; set { _sqlInputPath = value; NotifyPropertyChanged(); SaveSession(); } }
         public bool SqlExcludeMerged { get => _sqlExcludeMerged; set { if (_sqlExcludeMerged != value) { _sqlExcludeMerged = value; NotifyPropertyChanged(); SaveSession(); } } }
         public string ExcelInputPath { get => _excelInputPath; set { _excelInputPath = value; NotifyPropertyChanged(); SaveSession(); } }
-        public string TargetWorkspacePath { get => _targetWorkspacePath; set { _targetWorkspacePath = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HeaderSubtitle)); SaveSession(); } }
-        public string ProfilerInputPath { get => _profilerInputPath; set { _profilerInputPath = value; NotifyPropertyChanged(); SaveSession(); } }
-        public string ContractPath { get => _contractPath; set { _contractPath = value; NotifyPropertyChanged(); SaveSession(); } }
+        public string TargetWorkspacePath
+        {
+            get => _targetWorkspacePath;
+            set
+            {
+                if (!string.Equals(_targetWorkspacePath, value, StringComparison.OrdinalIgnoreCase))
+                {
+                    _targetWorkspacePath = value;
+                    _gate1SchemaReady = false;
+                    _gate3DryRunPassed = false;
+                    _lastSchemaAuditJson = null;
+                    _lastSchemaCatalog = null;
+                    _lastServiceTerritoryBounds = null;
+                    _serviceTerritoryBoundsArr = null;
+                    _lastDryRunReceipt = "";
+                    ValidateFieldMappingsAgainstSchema();
+                    NotifyPropertyChanged();
+                    NotifyPropertyChanged(nameof(HeaderSubtitle));
+                    NotifyGates();
+                    SaveSession();
+                }
+            }
+        }
+        public string ProfilerInputPath
+        {
+            get => _profilerInputPath;
+            set
+            {
+                if (!string.Equals(_profilerInputPath, value, StringComparison.Ordinal))
+                {
+                    _profilerInputPath = value;
+                    _gate3DryRunPassed = false;
+                    _lastDryRunReceipt = "";
+                    NotifyPropertyChanged();
+                    NotifyGates();
+                    SaveSession();
+                }
+            }
+        }
+        public string ContractPath
+        {
+            get => _contractPath;
+            set
+            {
+                if (!string.Equals(_contractPath, value, StringComparison.Ordinal))
+                {
+                    _contractPath = value;
+                    _gate2ContractSigned = false;
+                    _gate3DryRunPassed = false;
+                    _lastDryRunReceipt = "";
+                    NotifyPropertyChanged();
+                    NotifyGates();
+                    SaveSession();
+                }
+            }
+        }
         public string SnapToleranceText { get => _snapToleranceText; set { _snapToleranceText = value; NotifyPropertyChanged(); SaveSession(); } }
         public string OffsetRadiusText { get => _offsetRadiusText; set { _offsetRadiusText = value; NotifyPropertyChanged(); SaveSession(); } }
         public string AntiStackingMode { get => _antiStackingMode; set { _antiStackingMode = value; NotifyPropertyChanged(); SaveSession(); } }
@@ -271,12 +325,16 @@ namespace SVT_UN.UI
         public ICommand ZoomBoundsCommand { get; private set; }
 
         public ICommand BrowseSqlFileCommand { get; private set; }
+        public ICommand AddSqlFileCommand { get; private set; }
+        public ICommand ClearSqlPathCommand { get; private set; }
         public ICommand BrowseSqlFolderCommand { get; private set; }
         public ICommand InspectSqlCommand { get; private set; }
         public ICommand OpenSqlProWindowCommand { get; private set; }
         public ICommand ExportSqlExcelCommand { get; private set; }
 
         public ICommand BrowseExcelFileCommand { get; private set; }
+        public ICommand AddExcelFileCommand { get; private set; }
+        public ICommand ClearExcelPathCommand { get; private set; }
         public ICommand BrowseExcelFolderCommand { get; private set; }
         public ICommand InspectExcelCommand { get; private set; }
         public ICommand OpenExcelProWindowCommand { get; private set; }
@@ -289,6 +347,8 @@ namespace SVT_UN.UI
         public ICommand ZoomServiceTerritoryCommand { get; private set; }
 
         public ICommand BrowseProfilerFileCommand { get; private set; }
+        public ICommand AddProfilerFileCommand { get; private set; }
+        public ICommand ClearProfilerPathCommand { get; private set; }
         public ICommand BrowseProfilerFolderCommand { get; private set; }
         public ICommand RunProfilerCommand { get; private set; }
         public ICommand OpenRejectedXlsxCommand { get; private set; }
@@ -296,6 +356,7 @@ namespace SVT_UN.UI
         public ICommand ProposeMappingCommand { get; private set; }
         public ICommand QuickApproveCommand { get; private set; }
         public ICommand ApproveCurrentSheetCommand { get; private set; }
+        public ICommand UnapproveFilteredCommand { get; private set; }
         public ICommand SignExportContractCommand { get; private set; }
         public ICommand LoadVerifyContractCommand { get; private set; }
 
@@ -321,32 +382,49 @@ namespace SVT_UN.UI
             ClearLogCommand = new RelayCommand(_ => { AllLogs.Clear(); RefreshFilteredLogs(); NotifyPropertyChanged(nameof(ConsoleHeaderTitle)); });
             ZoomBoundsCommand = new RelayCommand(async p => { if (p is double[] arr) await MapZoomService.ZoomToWgs84BoundsAsync(arr); });
 
-            BrowseSqlFileCommand = new RelayCommand(_ => { var p = PickFile("SQL Scripts (*.sql)|*.sql"); if (p != null) SqlInputPath = p; });
+            BrowseSqlFileCommand = new RelayCommand(_ => { var fs = PickFiles("SQL Scripts (*.sql)|*.sql"); if (fs.Length > 0) SqlInputPath = string.Join("; ", fs); });
+            AddSqlFileCommand = new RelayCommand(_ => { var fs = PickFiles("SQL Scripts (*.sql)|*.sql"); if (fs.Length > 0) { SqlInputPath = AppendPaths(SqlInputPath, fs); AddLog("INFO", "INF-INIT-00", "SQL", $"Đã thêm {fs.Length} file (tổng {SplitInputPaths(SqlInputPath).Length} nguồn)."); } });
+            ClearSqlPathCommand = new RelayCommand(_ => SqlInputPath = "");
             BrowseSqlFolderCommand = new RelayCommand(_ => { var p = PickFolder("Chọn thư mục chứa file .sql"); if (p != null) SqlInputPath = p; });
             InspectSqlCommand = new RelayCommand(async _ => await RunInspectSqlAsync(true));
             OpenSqlProWindowCommand = new RelayCommand(_ => ShowProWindow(true));
             ExportSqlExcelCommand = new RelayCommand(async _ => await RunExportSqlExcelAsync());
 
-            BrowseExcelFileCommand = new RelayCommand(_ => { var p = PickFile("Excel (*.xlsx;*.xls)|*.xlsx;*.xls"); if (p != null) ExcelInputPath = p; });
+            BrowseExcelFileCommand = new RelayCommand(_ => { var fs = PickFiles("Excel (*.xlsx;*.xls)|*.xlsx;*.xls"); if (fs.Length > 0) ExcelInputPath = string.Join("; ", fs); });
+            AddExcelFileCommand = new RelayCommand(_ => { var fs = PickFiles("Excel (*.xlsx;*.xls)|*.xlsx;*.xls"); if (fs.Length > 0) { ExcelInputPath = AppendPaths(ExcelInputPath, fs); AddLog("INFO", "INF-INIT-00", "Excel", $"Đã thêm {fs.Length} file (tổng {SplitInputPaths(ExcelInputPath).Length} nguồn)."); } });
+            ClearExcelPathCommand = new RelayCommand(_ => ExcelInputPath = "");
             BrowseExcelFolderCommand = new RelayCommand(_ => { var p = PickFolder("Chọn thư mục Excel PMIS"); if (p != null) ExcelInputPath = p; });
             InspectExcelCommand = new RelayCommand(async _ => await RunInspectExcelAsync(true));
             OpenExcelProWindowCommand = new RelayCommand(_ => ShowProWindow(false));
             ExportCleanExcelCommand = new RelayCommand(async _ => await RunExportCleanExcelAsync());
-            PushExcelToProfilerCommand = new RelayCommand(_ => { ProfilerInputPath = ExcelInputPath; SelectedTabIndex = 3; });
+            PushExcelToProfilerCommand = new RelayCommand(_ =>
+            {
+                if (string.IsNullOrWhiteSpace(ExcelInputPath)) { AddLog("WARN", "WARN-DOM-03", "Excel", "Chưa chọn nguồn Excel để đẩy sang Profiler."); return; }
+                ProfilerInputPath = ExcelInputPath;
+                SelectedTabIndex = 3;
+                AddLog("INFO", "INF-INIT-00", "Excel", "Đã chuyển nguồn Excel sang Tab Profiler — nhấn 'Quét kiểm định PMIS' để bắt đầu.");
+            });
 
             BrowseWorkspaceCommand = new RelayCommand(_ => BrowseWorkspace());
             RunSchemaAuditCommand = new RelayCommand(async _ => await RunSchemaAuditAsync());
             ExportSchemaReportCommand = new RelayCommand(async _ => await RunSchemaAuditAsync(true));
-            ZoomServiceTerritoryCommand = new RelayCommand(async _ => { if (_serviceTerritoryBoundsArr != null) await MapZoomService.ZoomToWgs84BoundsAsync(_serviceTerritoryBoundsArr); });
+            ZoomServiceTerritoryCommand = new RelayCommand(async _ =>
+            {
+                if (_serviceTerritoryBoundsArr == null) { AddLog("WARN", "WARN-DOM-03", "Schema", "Chưa có biên ServiceTerritory — hãy chạy 'Kiểm tra Schema (Read-Only)' trước."); return; }
+                await MapZoomService.ZoomToWgs84BoundsAsync(_serviceTerritoryBoundsArr);
+            });
 
-            BrowseProfilerFileCommand = new RelayCommand(_ => { var p = PickFile("Excel (*.xlsx;*.xls)|*.xlsx;*.xls"); if (p != null) ProfilerInputPath = p; });
+            BrowseProfilerFileCommand = new RelayCommand(_ => { var fs = PickFiles("Excel (*.xlsx;*.xls)|*.xlsx;*.xls"); if (fs.Length > 0) ProfilerInputPath = string.Join("; ", fs); });
+            AddProfilerFileCommand = new RelayCommand(_ => { var fs = PickFiles("Excel (*.xlsx;*.xls)|*.xlsx;*.xls"); if (fs.Length > 0) { ProfilerInputPath = AppendPaths(ProfilerInputPath, fs); AddLog("INFO", "INF-INIT-00", "Profiler", $"Đã thêm {fs.Length} file (tổng {SplitInputPaths(ProfilerInputPath).Length} nguồn)."); } });
+            ClearProfilerPathCommand = new RelayCommand(_ => ProfilerInputPath = "");
             BrowseProfilerFolderCommand = new RelayCommand(_ => { var p = PickFolder("Chọn thư mục Excel PMIS"); if (p != null) ProfilerInputPath = p; });
             RunProfilerCommand = new RelayCommand(async _ => await RunProfilerAsync());
-            OpenRejectedXlsxCommand = new RelayCommand(_ => OpenPathSafe(_rejectedXlsxPath));
+            OpenRejectedXlsxCommand = new RelayCommand(_ => OpenPathOrWarn(_rejectedXlsxPath, "Profiler", "Chưa có Rejected_Rows.xlsx — hãy chạy 'Quét kiểm định PMIS' hoặc 'DRY-RUN' trước."));
 
             ProposeMappingCommand = new RelayCommand(async _ => await RunProposeMappingAsync());
             QuickApproveCommand = new RelayCommand(_ => RunQuickApprove(false));
             ApproveCurrentSheetCommand = new RelayCommand(_ => RunQuickApprove(true));
+            UnapproveFilteredCommand = new RelayCommand(_ => RunUnapproveFiltered());
             SignExportContractCommand = new RelayCommand(async _ => await RunSignAndExportContractAsync());
             LoadVerifyContractCommand = new RelayCommand(async _ => await RunLoadVerifyContractAsync());
 
@@ -356,9 +434,13 @@ namespace SVT_UN.UI
             RemovePreviewCommand = new RelayCommand(async _ => { var ok = await PreviewLayerService.RemovePreviewGroupAsync(); AddLog("INFO", "INF-INIT-00", "Preview", ok ? "Đã xóa nhóm lớp xem nháp trên bản đồ." : "Không có nhóm lớp xem nháp nào."); });
 
             RunVerifierCommand = new RelayCommand(async _ => await RunVerifierAsync());
-            OpenReportHtmlCommand = new RelayCommand(_ => OpenPathSafe(_lastReportHtmlPath));
-            OpenReportXlsxCommand = new RelayCommand(_ => OpenPathSafe(_lastReportXlsxPath));
-            OpenReportFolderCommand = new RelayCommand(_ => { var p = !string.IsNullOrEmpty(_lastReportHtmlPath) ? Path.GetDirectoryName(_lastReportHtmlPath) : ""; OpenPathSafe(p); });
+            OpenReportHtmlCommand = new RelayCommand(_ => OpenPathOrWarn(_lastReportHtmlPath, "Verifier", "Chưa có báo cáo HTML — hãy chạy 'Chạy Validate & Trace' trước."));
+            OpenReportXlsxCommand = new RelayCommand(_ => OpenPathOrWarn(_lastReportXlsxPath, "Verifier", "Chưa có báo cáo Excel — hãy chạy 'Chạy Validate & Trace' trước."));
+            OpenReportFolderCommand = new RelayCommand(_ =>
+            {
+                var p = !string.IsNullOrEmpty(_lastReportHtmlPath) ? Path.GetDirectoryName(_lastReportHtmlPath) : "";
+                OpenPathOrWarn(p, "Verifier", "Chưa có thư mục báo cáo — hãy chạy 'Chạy Validate & Trace' trước.");
+            });
         }
         #endregion
 
@@ -541,6 +623,7 @@ namespace SVT_UN.UI
             foreach (var l in FilteredLogs)
                 sb.AppendLine($"[{l.Timestamp}] [{l.Code}] [{l.Stage}] {l.Message}");
             if (sb.Length > 0) Clipboard.SetText(sb.ToString());
+            else AddLog("WARN", "WARN-DOM-03", "Console", "Không có dòng nhật ký nào khớp bộ lọc để copy.");
         }
 
         private static void OpenPathSafe(string path)
@@ -549,10 +632,72 @@ namespace SVT_UN.UI
             Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
         }
 
+        private void OpenPathOrWarn(string path, string stage, string hint)
+        {
+            if (string.IsNullOrEmpty(path) || (!File.Exists(path) && !Directory.Exists(path)))
+            {
+                AddLog("WARN", "WARN-DOM-03", stage, hint);
+                return;
+            }
+            OpenPathSafe(path);
+        }
+
+        public static string[] SplitInputPaths(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return Array.Empty<string>();
+            var list = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var part in raw.Split(new[] { ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var cleaned = part.Trim().Trim('"');
+                if (cleaned.Length > 0 && seen.Add(cleaned))
+                    list.Add(cleaned);
+            }
+            return list.ToArray();
+        }
+
+        private static string AppendPaths(string current, IEnumerable<string> added)
+        {
+            var list = SplitInputPaths(current).ToList();
+            var seen = new HashSet<string>(list, StringComparer.OrdinalIgnoreCase);
+            foreach (var p in added ?? Array.Empty<string>())
+            {
+                var c = (p ?? "").Trim().Trim('"');
+                if (c.Length > 0 && seen.Add(c)) list.Add(c);
+            }
+            return string.Join("; ", list);
+        }
+
+        private string[] ValidateExistingInputs(string rawPath, string stage)
+        {
+            var parts = SplitInputPaths(rawPath);
+            if (parts.Length == 0)
+            {
+                AddLog("WARN", "WARN-DOM-03", stage, "Chưa chọn file hoặc thư mục nguồn.");
+                return Array.Empty<string>();
+            }
+            var valid = parts.Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
+            var missing = parts.Length - valid.Length;
+            if (valid.Length == 0)
+            {
+                AddLog("ERROR", "ERR-SCHEMA-01", stage, $"Không tìm thấy đường dẫn nguồn hợp lệ: {parts[0]}");
+                return Array.Empty<string>();
+            }
+            if (missing > 0)
+                AddLog("WARN", "WARN-DOM-03", stage, $"Bỏ qua {missing} đường dẫn không tồn tại — tiếp tục với {valid.Length} nguồn hợp lệ.");
+            return valid;
+        }
+
         private static string PickFile(string filter)
         {
             var dlg = new OpenFileDialog { Filter = filter, CheckFileExists = true };
             return dlg.ShowDialog() == true ? dlg.FileName : null;
+        }
+
+        private static string[] PickFiles(string filter, bool multiselect = true)
+        {
+            var dlg = new OpenFileDialog { Filter = filter, CheckFileExists = true, Multiselect = multiselect };
+            return dlg.ShowDialog() == true ? dlg.FileNames : Array.Empty<string>();
         }
 
         private static string PickFolder(string title)
@@ -640,7 +785,11 @@ namespace SVT_UN.UI
         #region Viewers
         private ViewerDataset ParseViewerDataset(JsonElement data, string sourceType, string inputPath)
         {
-            var ds = new ViewerDataset { SourceType = sourceType, SourceSummary = Path.GetFileName(inputPath), InputPaths = new List<string> { inputPath } };
+            var paths = SplitInputPaths(inputPath);
+            var sumName = paths.Length == 0
+                ? ""
+                : (paths.Length > 1 ? $"{paths.Length} nguồn ({Path.GetFileName(paths[0])}...)" : Path.GetFileName(paths[0]));
+            var ds = new ViewerDataset { SourceType = sourceType, SourceSummary = sumName, InputPaths = paths.ToList() };
             if (data.TryGetProperty("tables", out var tables) && tables.ValueKind == JsonValueKind.Array)
             {
                 foreach (var t in tables.EnumerateArray())
@@ -685,11 +834,12 @@ namespace SVT_UN.UI
 
         private async Task RunInspectSqlAsync(bool openWindow)
         {
-            if (string.IsNullOrWhiteSpace(SqlInputPath)) return;
+            var inputs = ValidateExistingInputs(SqlInputPath, "SQL");
+            if (inputs.Length == 0) return;
             var excl = GetSqlExcludePatterns();
-            var res = await CallPythonAsync("sql-inspect", new { inputs = new[] { SqlInputPath }, max_preview_rows = 5000, exclude_patterns = excl });
+            var res = await CallPythonAsync("sql-inspect", new { inputs, max_preview_rows = 5000, exclude_patterns = excl });
             if (!res.Success) return;
-            _sqlDataset = ParseViewerDataset(res.Data, "SQL", SqlInputPath);
+            _sqlDataset = ParseViewerDataset(res.Data, "SQL", string.Join("; ", inputs));
             _sqlDataset.ExcludePatterns = excl.ToList();
             SqlTables.Clear();
             foreach (var t in _sqlDataset.Tables) SqlTables.Add(t);
@@ -700,10 +850,11 @@ namespace SVT_UN.UI
 
         private async Task RunInspectExcelAsync(bool openWindow)
         {
-            if (string.IsNullOrWhiteSpace(ExcelInputPath)) return;
-            var res = await CallPythonAsync("excel-inspect", new { inputs = new[] { ExcelInputPath }, max_preview_rows = 5000 });
+            var inputs = ValidateExistingInputs(ExcelInputPath, "Excel");
+            if (inputs.Length == 0) return;
+            var res = await CallPythonAsync("excel-inspect", new { inputs, max_preview_rows = 5000 });
             if (!res.Success) return;
-            _excelDataset = ParseViewerDataset(res.Data, "EXCEL", ExcelInputPath);
+            _excelDataset = ParseViewerDataset(res.Data, "EXCEL", string.Join("; ", inputs));
             ExcelSheets.Clear();
             foreach (var t in _excelDataset.Tables) ExcelSheets.Add(t);
             var sum = res.Data.GetProperty("summary");
@@ -727,7 +878,12 @@ namespace SVT_UN.UI
                 else
                 {
                     if (_excelWindow != null && _excelWindow.IsLoaded) { _excelWindow.ApplyDataset(ds); _excelWindow.Activate(); return; }
-                    _excelWindow = new DataViewerWindow(ds, paths => { ProfilerInputPath = paths.FirstOrDefault() ?? ExcelInputPath; SelectedTabIndex = 3; }, async () => { await RunInspectExcelAsync(false); return _excelDataset; }, AddLogEntry);
+                    _excelWindow = new DataViewerWindow(ds, paths =>
+                    {
+                        ProfilerInputPath = paths != null && paths.Count > 0 ? string.Join("; ", paths) : ExcelInputPath;
+                        SelectedTabIndex = 3;
+                        AddLog("INFO", "INF-INIT-00", "Excel", "Đã đẩy danh sách nguồn Excel sang Tab Profiler — nhấn 'Quét kiểm định PMIS'.");
+                    }, async () => { await RunInspectExcelAsync(false); return _excelDataset; }, AddLogEntry);
                     _excelWindow.Closed += (_, _) => _excelWindow = null;
                     _excelWindow.Show();
                 }
@@ -736,17 +892,21 @@ namespace SVT_UN.UI
 
         private async Task RunExportSqlExcelAsync()
         {
+            var inputs = ValidateExistingInputs(SqlInputPath, "SQL");
+            if (inputs.Length == 0) return;
             var dlg = new SaveFileDialog { Filter = "Excel (*.xlsx)|*.xlsx", FileName = "SVT_SQL_Export.xlsx" };
             if (dlg.ShowDialog() != true) return;
-            var res = await CallPythonAsync("sql-export-xlsx", new { inputs = new[] { SqlInputPath }, output_xlsx = dlg.FileName, exclude_patterns = GetSqlExcludePatterns() });
+            var res = await CallPythonAsync("sql-export-xlsx", new { inputs, output_xlsx = dlg.FileName, exclude_patterns = GetSqlExcludePatterns() });
             if (res.Success) OpenPathSafe(dlg.FileName);
         }
 
         private async Task RunExportCleanExcelAsync()
         {
+            var inputs = ValidateExistingInputs(ExcelInputPath, "Excel");
+            if (inputs.Length == 0) return;
             var dlg = new SaveFileDialog { Filter = "Excel (*.xlsx)|*.xlsx", FileName = "SVT_PMIS_Clean.xlsx" };
             if (dlg.ShowDialog() != true) return;
-            var res = await CallPythonAsync("excel-export-xlsx", new { input_path = ExcelInputPath, output_xlsx = dlg.FileName });
+            var res = await CallPythonAsync("excel-export-xlsx", new { inputs, output_xlsx = dlg.FileName });
             if (res.Success) OpenPathSafe(dlg.FileName);
         }
         #endregion
@@ -766,10 +926,12 @@ namespace SVT_UN.UI
 
             _gate1SchemaReady = res.Data.TryGetProperty("schema_ready", out var sr) && sr.GetBoolean();
             _gate3DryRunPassed = false;
+            _lastSchemaAuditJson = res.Data.Clone();
             if (res.Data.TryGetProperty("catalog", out var cat))
             {
                 _lastSchemaCatalog = cat.Clone();
                 RebuildTargetFieldLookups();
+                ValidateFieldMappingsAgainstSchema();
                 if (cat.TryGetProperty("terminal_configs", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var tc in tcs.EnumerateArray())
@@ -797,9 +959,11 @@ namespace SVT_UN.UI
 
         private async Task RunProfilerAsync()
         {
+            var inputs = ValidateExistingInputs(ProfilerInputPath, "Profiler");
+            if (inputs.Length == 0) return;
             _rejectedXlsxPath = Path.Combine(GetOutDir(), "Rejected_Rows.xlsx");
             object boundsObj = _lastServiceTerritoryBounds.HasValue ? JsonSerializer.Deserialize<object>(_lastServiceTerritoryBounds.Value.GetRawText()) : null;
-            var res = await CallPythonAsync("pmis-profile", new { inputs = new[] { ProfilerInputPath }, service_territory_bounds = boundsObj, rejected_xlsx_path = _rejectedXlsxPath });
+            var res = await CallPythonAsync("pmis-profile", new { inputs, service_territory_bounds = boundsObj, rejected_xlsx_path = _rejectedXlsxPath });
             if (!res.Success) return;
 
             _lastProfileJson = res.Data.Clone();
@@ -863,7 +1027,7 @@ namespace SVT_UN.UI
                         AssetType = GetStr(r, "asset_type"), TerminalConfig = GetStr(r, "terminal_config"),
                         Enabled = r.TryGetProperty("enabled", out var en) && en.GetBoolean(),
                     };
-                    row.PropertyChanged += (_, _) => InvalidateContractSignature();
+                    row.PropertyChanged += (_, _) => { InvalidateContractSignature(); ValidateFieldMappingsAgainstSchema(); };
                     SheetRoutings.Add(row);
                     if (!MappingSheetFilterOptions.Contains(sname)) MappingSheetFilterOptions.Add(sname);
                 }
@@ -878,7 +1042,7 @@ namespace SVT_UN.UI
                         TargetCol = GetStr(f, "target_un_field"), RuleOrDomain = GetStr(f, "transform_or_domain"),
                         ConfidencePct = GetInt(f, "confidence_pct"), IsApproved = f.TryGetProperty("approved", out var ap) && ap.GetBoolean(),
                     };
-                    fm.MappingEdited += InvalidateContractSignature;
+                    fm.MappingEdited += () => { InvalidateContractSignature(); ValidateFieldMappingsAgainstSchema(); };
                     FieldMappings.Add(fm);
                 }
             }
@@ -893,6 +1057,74 @@ namespace SVT_UN.UI
             }
             _contractHash = GetStr(c, "contract_hash", "");
             _gate2ContractSigned = c.TryGetProperty("contract_signed", out var cs) && cs.GetBoolean();
+            ValidateFieldMappingsAgainstSchema();
+            NotifyGates();
+        }
+
+        private static readonly HashSet<string> SpecialMappingTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "", "IGNORE", "PMIS_ID", "SHAPE@X", "SHAPE@Y", "SHAPE@XY_STR",
+            "JOIN_KEY:MA_VITRI", "SEARCH_ID", "PARENT_SEARCH_ID", "SORT_KEY:STTPMIS", "LINE_FROM", "LINE_TO",
+        };
+
+        private void ValidateFieldMappingsAgainstSchema()
+        {
+            if (!_lastSchemaCatalog.HasValue || !_lastSchemaCatalog.Value.TryGetProperty("classes", out var classes))
+            {
+                foreach (var fm in FieldMappings) { fm.IsTargetFieldValid = true; fm.ValidationHint = ""; }
+                return;
+            }
+            var routeBySheet = SheetRoutings.GroupBy(r => r.SourceSheet ?? "", StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            var fieldSets = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var clsProp in classes.EnumerateObject())
+            {
+                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (clsProp.Value.TryGetProperty("fields", out var flds) && flds.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var fl in flds.EnumerateArray())
+                    {
+                        var fn = GetStr(fl, "name");
+                        if (!string.IsNullOrEmpty(fn)) set.Add(fn);
+                    }
+                }
+                fieldSets[clsProp.Name] = set;
+            }
+
+            foreach (var fm in FieldMappings)
+            {
+                var tcol = (fm.TargetCol ?? "").Trim();
+                if (SpecialMappingTokens.Contains(tcol)) { fm.IsTargetFieldValid = true; fm.ValidationHint = ""; continue; }
+                if (!routeBySheet.TryGetValue(fm.SourceSheet ?? "", out var rt) || !rt.Enabled)
+                { fm.IsTargetFieldValid = true; fm.ValidationHint = ""; continue; }
+                var rawCls = (rt.TargetClass ?? "").Trim();
+                if (rawCls.Equals("IGNORE", StringComparison.OrdinalIgnoreCase) || rawCls.Equals("NON_SPATIAL_SKIP", StringComparison.OrdinalIgnoreCase))
+                { fm.IsTargetFieldValid = true; fm.ValidationHint = ""; continue; }
+                var effCls = rawCls == "SPLIT_ASSEMBLY_JUNCTION"
+                    ? "ElectricAssembly"
+                    : (rawCls.StartsWith("MERGE_INTO:", StringComparison.OrdinalIgnoreCase) ? rawCls.Substring(11) : rawCls);
+                if (!fieldSets.TryGetValue(effCls, out var validSet) || validSet.Contains(tcol))
+                {
+                    fm.IsTargetFieldValid = true;
+                    fm.ValidationHint = $"Hợp lệ trên lớp {effCls}";
+                }
+                else
+                {
+                    fm.IsTargetFieldValid = false;
+                    fm.ValidationHint = $"⚠ Cột '{tcol}' chưa tồn tại trong lớp {effCls} — sẽ bị bỏ qua khi nạp.";
+                }
+            }
+        }
+
+        private void RunUnapproveFiltered()
+        {
+            int count = 0;
+            foreach (var f in FilteredFieldMappings)
+            {
+                if (f.IsApproved) { f.IsApproved = false; count++; }
+            }
+            AddLog("INFO", "INF-INIT-00", "Mapping", $"Đã bỏ duyệt {count} dòng đang lọc.");
             NotifyGates();
         }
 
@@ -966,18 +1198,24 @@ namespace SVT_UN.UI
                 if (confirm != MessageBoxResult.Yes) return;
             }
 
+            var inputs = ValidateExistingInputs(ProfilerInputPath, "Loader");
+            if (inputs.Length == 0) return;
+
             double snapTol = ParseDoubleInvariant(SnapToleranceText, 0.50);
             double offsetRad = ParseDoubleInvariant(OffsetRadiusText, 0.85);
             _activeLoaderStep = 1; NotifySteps();
 
             var res = await CallPythonAsync("un-load", new
             {
-                workspace = TargetWorkspacePath, excel_inputs = new[] { ProfilerInputPath }, contract_path = ContractPath, mode,
+                workspace = TargetWorkspacePath, excel_inputs = inputs, contract_path = ContractPath, mode,
                 snap_tolerance_m = snapTol, update_attributes_only = UpdateAttributesOnly,
                 anti_stacking_mode = AntiStackingMode, offset_radius_m = offsetRad,
                 auto_disable_topology = AutoDisableTopology, retire_mode = RetireMode,
                 export_preview_gdb = mode == "DRY_RUN",
                 out_dir = GetOutDir(), dry_run_receipt = mode == "COMMIT" ? _lastDryRunReceipt : null,
+                schema_audit = (mode == "DRY_RUN" && _lastSchemaAuditJson.HasValue)
+                    ? JsonSerializer.Deserialize<object>(_lastSchemaAuditJson.Value.GetRawText())
+                    : null,
             });
             if (!res.Success) return;
 
@@ -1016,8 +1254,10 @@ namespace SVT_UN.UI
             });
             if (!res.Success) return;
             var eq = res.Data.GetProperty("equation");
+            int splitExtra = GetInt(eq, "split_extra_segments") + GetInt(eq, "split_extra_points");
+            int physLoaded = GetInt(eq, "inserted") + GetInt(eq, "updated");
             VerReadTotal = $"{GetInt(eq, "read_total"):N0}";
-            VerLoadedTotal = $"{GetInt(eq, "inserted") + GetInt(eq, "updated"):N0}";
+            VerLoadedTotal = splitExtra > 0 ? $"{physLoaded - splitExtra:N0} (+{splitExtra})" : $"{physLoaded:N0}";
             VerSkippedTotal = $"{GetInt(eq, "skipped"):N0}";
             VerRejectedTotal = $"{GetInt(eq, "rejected"):N0}";
             _lastReportHtmlPath = GetStr(res.Data, "report_html");

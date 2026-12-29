@@ -48,7 +48,8 @@
           <Border Background="#E6F0FF" CornerRadius="4" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
             <TextBlock x:Name="TxtSourceBadge" Text="SQL" Foreground="#0052CC" FontWeight="Bold" FontSize="11"/>
           </Border>
-          <TextBox x:Name="TxtSearch" Width="210" Padding="6,3" VerticalContentAlignment="Center" Margin="0,0,6,0"
+          <TextBlock Text="🔎" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11.5" Foreground="#64748B"/>
+          <TextBox x:Name="TxtSearch" Width="205" Padding="6,3" VerticalContentAlignment="Center" Margin="0,0,6,0"
                    ToolTip="Tìm nhanh trong bảng (Ctrl+F)" TextChanged="OnSearchChanged"/>
           <TextBlock Text="📌 Ghim:" VerticalAlignment="Center" Margin="2,0,4,0" FontSize="11.5" Foreground="#334155"/>
           <ComboBox x:Name="CmbFreeze" Width="78" SelectedIndex="2" VerticalContentAlignment="Center" Margin="0,0,6,0" SelectionChanged="OnFreezeChanged">
@@ -79,10 +80,10 @@
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-          <Button Content="↻ Làm mới" Style="{StaticResource ToolBtn}" Click="OnRefreshClick"/>
+          <Button x:Name="BtnRefresh" Content="↻ Làm mới" Style="{StaticResource ToolBtn}" Click="OnRefreshClick"/>
           <Button Content="⧉ Copy dòng" Style="{StaticResource ToolBtn}" Click="OnCopyRowClick"/>
           <Button Content="📂 Thư mục" Style="{StaticResource ToolBtn}" Click="OnOpenFolderClick"/>
-          <Button Content="⬇ Tải về Excel (.xlsx)" Style="{StaticResource PrimaryToolBtn}" Click="OnExportExcelClick"/>
+          <Button x:Name="BtnExportExcel" Content="⬇ Tải về Excel (.xlsx)" Style="{StaticResource PrimaryToolBtn}" Click="OnExportExcelClick"/>
           <Button x:Name="BtnPushProfiler" Content="Đẩy sang Profiler →" Style="{StaticResource ToolBtn}" Click="OnPushProfilerClick"/>
         </StackPanel>
       </DockPanel>

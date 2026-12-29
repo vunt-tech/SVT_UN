@@ -1,4 +1,4 @@
-"""3-Gate Safe Idempotent UN Loader v1.2.1:
+"""3-Gate Safe Idempotent UN Loader v1.2.2:
 - Streaming Zero-Leak reader (ws.reset_dimensions + EVN-ICT footer stripping + Level-1 physical ledger)
 - 1->2 Split (SPLIT_ASSEMBLY_JUNCTION -> ElectricAssembly + internal ElectricJunction _BUS)
 - N->1 Merge (MERGE_INTO:StructureJunction -> 'Trụ điện 22kV' merged into 'Vị trí 22kV')
@@ -152,9 +152,17 @@ def _extract_records_from_contract(
 
     Returns (records_by_class, merge_pole_bodies, retired_to_delete, physical_ledgers, read_total, swap_warns, split_extra_points).
     """
-    files = discover_excel_files(excel_inputs)
+    files = discover_excel_files(excel_inputs, exclude_generated=True)
     routes_by_key = {str(r["source_sheet"]).strip(): r for r in contract.get("sheet_routing", [])}
-    routes_by_sname = {k.split("::")[-1].strip(): r for k, r in routes_by_key.items()}
+    sname_counts: dict[str, int] = defaultdict(int)
+    for k in routes_by_key:
+        sname_counts[k.split("::")[-1].strip()] += 1
+    routes_by_sname = {
+        k.split("::")[-1].strip(): r
+        for k, r in routes_by_key.items()
+        if sname_counts[k.split("::")[-1].strip()] == 1
+        and k.split("::")[-1].strip().lower() not in ("sheet1", "sheet2", "sheet3")
+    }
 
     fmaps_by_sheet: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for fm in contract.get("field_mappings", []):
@@ -277,12 +285,44 @@ def _extract_records_from_contract(
                                             val = lbl_match
                                         else:
                                             domain_bad = (tcol, dom_name, val)
-                            rec["attrs"][fmeta["name"]] = _coerce_value(val, fmeta["type"], fmeta.get("length", 0), fmeta["name"])
+                            coerced = _coerce_value(val, fmeta["type"], fmeta.get("length", 0), fmeta["name"])
+                            fname = fmeta["name"]
+                            prev_val = rec["attrs"].get(fname)
+                            if fname.upper() in ("NOTES", "GIS_NOTES"):
+                                if coerced is not None and str(coerced).strip() != "":
+                                    if prev_val is not None and str(prev_val).strip() != "":
+                                        if str(coerced).strip() not in str(prev_val):
+                                            rec["attrs"][fname] = f"{prev_val} | {coerced}"
+                                    else:
+                                        rec["attrs"][fname] = coerced
+                            elif coerced is not None or fname not in rec["attrs"]:
+                                rec["attrs"][fname] = coerced
 
                 for fh in ("MA_DUONGDAY", "Mã đường dây", "Mã đườn dây", "Tuyến", "Đường dây"):
                     if fh in col_to_idx and col_to_idx[fh] < len(rvals) and rvals[col_to_idx[fh]]:
                         rec["feeder"] = rvals[col_to_idx[fh]]
                         break
+
+                if not rec["pmis_id"]:
+                    rejected_rows.append({
+                        "code": "ERR-KEY-04", "severity": "ERROR", "file_name": f.name, "sheet_name": sname,
+                        "excel_row": excel_row, "pmis_id": "", "reason": "Trống PMIS_ID (bắt buộc cho UPSERT).",
+                        "raw_preview": " | ".join(rvals[:4]),
+                    })
+                    continue
+
+                # Check explicit DELETE_RETIRED BEFORE scrap-keyword filter so rows with "Thanh lý" in both status & notes still queue for deletion!
+                if rmode == "DELETE_RETIRED" and _is_retired_status(raw_status):
+                    retired_to_delete[effective_cls].add(rec["pmis_id"])
+                    if is_split_asm_junc:
+                        retired_to_delete["ElectricJunction"].add(f"{rec['pmis_id']}_BUS")
+                    rejected_rows.append({
+                        "code": "WARN-DOM-03", "severity": "WARN", "file_name": f.name, "sheet_name": sname,
+                        "excel_row": excel_row, "pmis_id": rec["pmis_id"],
+                        "reason": f"Thiết bị thanh lý/ngừng VH ('{raw_status}') — đưa vào hàng đợi xóa an toàn.",
+                        "raw_preview": " | ".join(rvals[:4]),
+                    })
+                    continue
 
                 if is_warehouse_scrap_path(rec["join_key"]) or is_warehouse_scrap_path(rec["name"]):
                     rejected_rows.append({
@@ -293,35 +333,15 @@ def _extract_records_from_contract(
                     })
                     continue
 
-                if not rec["pmis_id"]:
+                # Handle non-operating / retired rows per retire_mode
+                if _is_retired_status(raw_status) and rmode == "QUARANTINE_SKIP":
                     rejected_rows.append({
-                        "code": "ERR-KEY-04", "severity": "ERROR", "file_name": f.name, "sheet_name": sname,
-                        "excel_row": excel_row, "pmis_id": "", "reason": "Trống PMIS_ID (bắt buộc cho UPSERT).",
+                        "code": "WARN-DOM-03", "severity": "WARN", "file_name": f.name, "sheet_name": sname,
+                        "excel_row": excel_row, "pmis_id": rec["pmis_id"],
+                        "reason": f"Thiết bị '{raw_status}' — bỏ qua theo chế độ QUARANTINE_SKIP.",
                         "raw_preview": " | ".join(rvals[:4]),
                     })
                     continue
-
-                # Handle non-operating / retired rows per retire_mode
-                if _is_retired_status(raw_status):
-                    if rmode == "QUARANTINE_SKIP":
-                        rejected_rows.append({
-                            "code": "WARN-DOM-03", "severity": "WARN", "file_name": f.name, "sheet_name": sname,
-                            "excel_row": excel_row, "pmis_id": rec["pmis_id"],
-                            "reason": f"Thiết bị '{raw_status}' — bỏ qua theo chế độ QUARANTINE_SKIP.",
-                            "raw_preview": " | ".join(rvals[:4]),
-                        })
-                        continue
-                    if rmode == "DELETE_RETIRED":
-                        retired_to_delete[effective_cls].add(rec["pmis_id"])
-                        if is_split_asm_junc:
-                            retired_to_delete["ElectricJunction"].add(f"{rec['pmis_id']}_BUS")
-                        rejected_rows.append({
-                            "code": "WARN-DOM-03", "severity": "WARN", "file_name": f.name, "sheet_name": sname,
-                            "excel_row": excel_row, "pmis_id": rec["pmis_id"],
-                            "reason": f"Thiết bị thanh lý/ngừng VH ('{raw_status}') — đưa vào hàng đợi xóa an toàn.",
-                            "raw_preview": " | ".join(rvals[:4]),
-                        })
-                        continue
 
                 if is_merge_pole:
                     merge_pole_bodies.append(rec)
@@ -479,7 +499,8 @@ def _export_preview_file_gdb(
             arcpy_mod.management.AddFields(fc, [["PMIS_ID", "TEXT", "PMIS_ID", 64], ["NAME_NOTE", "TEXT", "NAME_NOTE", 128]])
             with arcpy_mod.da.InsertCursor(fc, ["PMIS_ID", "NAME_NOTE", "SHAPE@XY"]) as cur:
                 for p in poles:
-                    cur.insertRow([p["pmis_id"][:64], str(p.get("name", ""))[:128], (float(p["x"]), float(p["y"]))])
+                    note = str(p.get("attrs", {}).get("NOTES") or p.get("name", ""))[:128]
+                    cur.insertRow([p["pmis_id"][:64], note, (float(p["x"]), float(p["y"]))])
 
         # 2. Devices / Assemblies / Junctions
         devs = []
@@ -491,12 +512,14 @@ def _export_preview_file_gdb(
             arcpy_mod.management.AddFields(fc, [
                 ["PMIS_ID", "TEXT", "PMIS_ID", 64], ["UN_CLASS", "TEXT", "UN_CLASS", 32],
                 ["TERM_CFG", "TEXT", "TERM_CFG", 16], ["OFFSET_M", "DOUBLE", "OFFSET_M", None],
+                ["NAME_NOTE", "TEXT", "NAME_NOTE", 128],
             ])
-            with arcpy_mod.da.InsertCursor(fc, ["PMIS_ID", "UN_CLASS", "TERM_CFG", "OFFSET_M", "SHAPE@XY"]) as cur:
+            with arcpy_mod.da.InsertCursor(fc, ["PMIS_ID", "UN_CLASS", "TERM_CFG", "OFFSET_M", "NAME_NOTE", "SHAPE@XY"]) as cur:
                 for d in devs:
+                    note = str(d.get("attrs", {}).get("NOTES") or d.get("name", ""))[:128]
                     cur.insertRow([
                         d["pmis_id"][:64], d["target_class"][:32], str(d.get("terminal_config", ""))[:16],
-                        float(d.get("offset_m", 0.0)), (float(d["x"]), float(d["y"])),
+                        float(d.get("offset_m", 0.0)), note, (float(d["x"]), float(d["y"])),
                     ])
 
         # 3. Synthesized Lines
@@ -507,13 +530,15 @@ def _export_preview_file_gdb(
             arcpy_mod.management.AddFields(fc, [
                 ["PMIS_ID", "TEXT", "PMIS_ID", 64], ["JUMP_LINE", "TEXT", "JUMP_LINE", 8],
                 ["FROM_TERM", "SHORT", "FROM_TERM", None], ["TO_TERM", "SHORT", "TO_TERM", None],
+                ["NAME_NOTE", "TEXT", "NAME_NOTE", 128],
             ])
-            with arcpy_mod.da.InsertCursor(fc, ["PMIS_ID", "JUMP_LINE", "FROM_TERM", "TO_TERM", "SHAPE@"]) as cur:
+            with arcpy_mod.da.InsertCursor(fc, ["PMIS_ID", "JUMP_LINE", "FROM_TERM", "TO_TERM", "NAME_NOTE", "SHAPE@"]) as cur:
                 for ln in lines:
                     arr = arcpy_mod.Array([arcpy_mod.Point(x, y) for x, y in ln["coords_xy"]])
+                    note = str(ln.get("attrs", {}).get("NOTES") or ln.get("name", ""))[:128]
                     cur.insertRow([
                         ln["pmis_id"][:64], "YES" if ln.get("jump_line") else "NO",
-                        ln.get("from_terminal_id"), ln.get("to_terminal_id"), arcpy_mod.Polyline(arr, ds_sr),
+                        ln.get("from_terminal_id"), ln.get("to_terminal_id"), note, arcpy_mod.Polyline(arr, ds_sr),
                     ])
 
         # 4. Anti-Stacking Offset Spider-Leg Links
@@ -681,7 +706,12 @@ def run_un_load(
         poles_list, merged_cnt = merge_pole_attributes_into_positions(poles_list, merge_pole_bodies)
         recs_by_class["StructureJunction"] = poles_list
         merged_pole_rows = len(merge_pole_bodies)
-        emit_log("INFO", "INF-INIT-00", "PoleMerge", f"Đã gộp {merged_cnt}/{merged_pole_rows} dòng Trụ điện vào Vị trí cha.")
+        emit_log(
+            "INFO" if merged_cnt == merged_pole_rows else "WARN",
+            "INF-INIT-00" if merged_cnt == merged_pole_rows else "WARN-JOIN-01",
+            "PoleMerge",
+            f"Đã gộp {merged_cnt}/{merged_pole_rows} dòng Trụ điện vào Vị trí cha.",
+        )
 
     # Pre-check Network Rules coverage
     rule_warnings = _precheck_rules_coverage(recs_by_class, audit["catalog"].get("rules_summary"))
@@ -697,7 +727,11 @@ def run_un_load(
     poles_valid: list[dict[str, Any]] = []
     spatial_idx = MultiHopSpatialIndex()
 
-    ds_sr = arcpy.Describe(audit["feature_dataset"]).spatialReference
+    cached_wkid = int(audit.get("spatial_reference", {}).get("wkid") or 0)
+    if mode_u == "DRY_RUN" and cached_wkid > 0:
+        ds_sr = arcpy.SpatialReference(cached_wkid)
+    else:
+        ds_sr = arcpy.Describe(audit["feature_dataset"]).spatialReference
     proj_xy, proj_back_4326, datum_tx = get_projection_helper(arcpy, ds_sr)
     if datum_tx:
         emit_log("INFO", "INF-INIT-00", "Project", f"Áp dụng phép chuyển Datum tự động: {datum_tx}")
@@ -906,12 +940,38 @@ def run_un_load(
                 per_class_stats[cname] = {"inserted": 0, "updated": 0, "skipped": len(recs)}
                 continue
             has_pid = any(f["name"].upper() == "PMIS_ID" for f in cinfo["fields"])
-            existing = _read_existing_pmis_map(arcpy, cinfo["catalog_path"], has_pid)
-            ins = sum(1 for r in recs if r["pmis_id"] not in existing)
-            upd = len(recs) - ins
-            inserted_total += ins
-            updated_total += upd
-            per_class_stats[cname] = {"inserted": ins, "updated": upd, "skipped": 0}
+            is_spatial = bool(cinfo.get("is_spatial", cname not in NON_SPATIAL_CLASSES))
+            existing = {} if int(cinfo.get("count", -1)) == 0 else _read_existing_pmis_map(arcpy, cinfo["catalog_path"], has_pid)
+            if update_attributes_only and is_spatial:
+                upd = sum(1 for r in recs if r["pmis_id"] in existing)
+                skp = len(recs) - upd
+                updated_total += upd
+                skipped_total += skp
+                per_class_stats[cname] = {"inserted": 0, "updated": upd, "skipped": skp}
+            else:
+                ins = sum(1 for r in recs if r["pmis_id"] not in existing)
+                upd = len(recs) - ins
+                inserted_total += ins
+                updated_total += upd
+                per_class_stats[cname] = {"inserted": ins, "updated": upd, "skipped": 0}
+        if retired_to_delete and retire_mode.upper() == "DELETE_RETIRED":
+            for cname in REVERSE_DELETE_ORDER:
+                pids_del = retired_to_delete.get(cname)
+                if not pids_del:
+                    continue
+                cinfo = schema_classes.get(cname)
+                if not cinfo:
+                    continue
+                has_pid = any(f["name"].upper() == "PMIS_ID" for f in cinfo["fields"])
+                cur_map = {} if int(cinfo.get("count", -1)) == 0 else _read_existing_pmis_map(arcpy, cinfo["catalog_path"], has_pid)
+                deleted_retired_count += sum(1 for pid in pids_del if pid in cur_map)
+            if deleted_retired_count > 0:
+                emit_log(
+                    "INFO",
+                    "INF-INIT-00",
+                    "RetireSync",
+                    f"DRY-RUN: dự kiến gỡ Association và xóa an toàn {deleted_retired_count} đối tượng thanh lý đang tồn tại trong UN.",
+                )
         if export_preview_gdb and not update_attributes_only:
             preview_gdb_path = _export_preview_file_gdb(arcpy, out_base, ds_sr, recs_by_class, offset_links, batch_id)
     else:

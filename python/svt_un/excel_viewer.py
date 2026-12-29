@@ -189,7 +189,25 @@ def parse_vn_coord_pair(
     return None
 
 
-def discover_excel_files(inputs: list[str | Path]) -> list[Path]:
+GENERATED_WORKBOOK_PREFIXES = (
+    "rejected_rows",
+    "pmis_to_un_contract",
+    "svt_un_report",
+    "svt_schema_audit",
+    "svt_sql_export",
+    "svt_pmis_clean",
+)
+
+
+def _is_generated_workbook(path: Path) -> bool:
+    stem = path.stem.lower()
+    return stem.startswith(GENERATED_WORKBOOK_PREFIXES) or stem.endswith("_contract")
+
+
+def discover_excel_files(
+    inputs: list[str | Path],
+    exclude_generated: bool = False,
+) -> list[Path]:
     found: list[Path] = []
     seen: set[Path] = set()
     for raw in inputs:
@@ -205,6 +223,8 @@ def discover_excel_files(inputs: list[str | Path]) -> list[Path]:
             for ext in ("*.xlsx", "*.xls"):
                 for f in sorted(p.rglob(ext)):
                     if f.name.startswith("~$"):
+                        continue
+                    if exclude_generated and _is_generated_workbook(f):
                         continue
                     rp = f.resolve()
                     if rp not in seen:
@@ -721,19 +741,21 @@ def inspect_excel(
 
 
 def export_clean_excel(
-    input_path: str | Path,
+    input_path: str | Path | list[str | Path],
     output_xlsx: str | Path,
     sheet_names: list[str] | None = None,
 ) -> dict[str, Any]:
     """Export normalized .xlsx with header row moved to Row 1, clean dates/NFC strings, and EVN-ICT footers stripped.
 
-    Accepts either a single .xls/.xlsx file or a folder containing Excel files.
+    Accepts a single .xls/.xlsx file, a folder, or a list of file/folder paths.
     """
-    files = discover_excel_files([input_path])
+    inputs_list = list(input_path) if isinstance(input_path, (list, tuple)) else [input_path]
+    files = discover_excel_files(inputs_list, exclude_generated=False)
     if not files:
         raise FileNotFoundError(f"Không tìm thấy file .xls/.xlsx hợp lệ tại: {input_path}")
 
-    emit_progress(10, "Excel Clean", f"Đang chuẩn hóa {len(files)} file ({Path(input_path).name})...")
+    label = f"{len(files)} file" if len(inputs_list) > 1 else f"{len(files)} file ({Path(inputs_list[0]).name})"
+    emit_progress(10, "Excel Clean", f"Đang chuẩn hóa {label}...")
     wb = openpyxl.Workbook()
     first = True
     fill = PatternFill("solid", fgColor="166534")

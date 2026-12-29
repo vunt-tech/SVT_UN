@@ -147,6 +147,8 @@ namespace SVT_UN.Models
     {
         private string _targetCol;
         private bool _isApproved;
+        private bool _isTargetFieldValid = true;
+        private string _validationHint = "";
 
         public event Action MappingEdited;
 
@@ -157,6 +159,24 @@ namespace SVT_UN.Models
         public string ConfidenceLabel => $"{ConfidencePct}%";
         public string BadgeBg => ConfidencePct >= 95 ? "#DCFCE7" : (ConfidencePct >= 70 ? "#FEF3C7" : "#FEE2E2");
         public string BadgeFg => ConfidencePct >= 95 ? "#166534" : (ConfidencePct >= 70 ? "#92400E" : "#991B1B");
+
+        public bool IsTargetFieldValid
+        {
+            get => _isTargetFieldValid;
+            set
+            {
+                if (SetField(ref _isTargetFieldValid, value))
+                    OnPropertyChanged(nameof(TargetFieldBorder));
+            }
+        }
+
+        public string ValidationHint
+        {
+            get => _validationHint;
+            set => SetField(ref _validationHint, value);
+        }
+
+        public string TargetFieldBorder => _isTargetFieldValid ? "#CBD5E1" : "#F59E0B";
 
         public string TargetCol
         {

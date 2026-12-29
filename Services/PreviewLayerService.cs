@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using ArcGIS.Core.Geometry;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
 using ArcGIS.Desktop.Mapping;
 
@@ -36,7 +37,7 @@ namespace SVT_UN.Services
 
                 var group = LayerFactory.Instance.CreateGroupLayer(map, 0, PreviewGroupName);
                 int added = 0;
-                Layer firstZoom = null;
+                Envelope unionExt = null;
 
                 foreach (var fc in PreviewClasses)
                 {
@@ -47,7 +48,20 @@ namespace SVT_UN.Services
                         if (lyr != null)
                         {
                             added++;
-                            if (firstZoom == null) firstZoom = lyr;
+                            var le = lyr.QueryExtent();
+                            if (le != null && !le.IsEmpty)
+                            {
+                                if (unionExt == null)
+                                {
+                                    unionExt = le;
+                                }
+                                else
+                                {
+                                    var eb = new EnvelopeBuilderEx(unionExt);
+                                    eb.Union(le);
+                                    unionExt = eb.ToGeometry();
+                                }
+                            }
                         }
                     }
                     catch
@@ -56,12 +70,8 @@ namespace SVT_UN.Services
                     }
                 }
 
-                if (firstZoom != null)
-                {
-                    var ext = firstZoom.QueryExtent();
-                    if (ext != null && !ext.IsEmpty)
-                        mv.ZoomTo(ext.Expand(1.25, 1.25, true), TimeSpan.FromMilliseconds(450));
-                }
+                if (unionExt != null && !unionExt.IsEmpty)
+                    mv.ZoomTo(unionExt.Expand(1.25, 1.25, true), TimeSpan.FromMilliseconds(450));
                 return added;
             });
         }

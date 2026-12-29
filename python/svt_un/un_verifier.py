@@ -67,6 +67,15 @@ def _collect_dirty_and_error_rows(
 
 def _write_html_report(report_data: dict[str, Any], out_html: Path) -> str:
     eq = report_data["equation"]
+    split_extra = int(eq.get("split_extra_segments", 0)) + int(eq.get("split_extra_points", 0))
+    phys_loaded = int(eq["inserted"]) + int(eq["updated"])
+    logical_loaded = phys_loaded - split_extra
+    loaded_kpi_html = (
+        f"{phys_loaded:,} <span style='font-size:12px;color:#475569;font-weight:500'>({logical_loaded:,} dòng gốc + {split_extra:,} tách UN)</span>"
+        if split_extra > 0
+        else f"{phys_loaded:,}"
+    )
+    split_eq_html = f" - Tách phần tử UN ({split_extra})" if split_extra > 0 else ""
     ok = report_data["passed"]
     badge_bg = "#DCFCE7" if ok else "#FEE2E2"
     badge_fg = "#166534" if ok else "#991B1B"
@@ -111,12 +120,12 @@ def _write_html_report(report_data: dict[str, Any], out_html: Path) -> str:
   </div>
   <div class="kpis">
     <div class="card"><div>Đọc PMIS</div><div class="kv">{eq['read_total']:,}</div></div>
-    <div class="card"><div>Nạp thành công</div><div class="kv" style="color:#059669">{eq['inserted'] + eq['updated']:,}</div></div>
+    <div class="card"><div>Nạp thành công</div><div class="kv" style="color:#059669">{loaded_kpi_html}</div></div>
     <div class="card"><div>Bỏ qua</div><div class="kv" style="color:#d97706">{eq['skipped']:,}</div></div>
     <div class="card"><div>Cách ly lỗi</div><div class="kv" style="color:#dc2626">{eq['rejected']:,}</div></div>
   </div>
   <div class="card" style="margin-bottom:14px;">
-    <strong>Phương trình bất biến 1-1:</strong> Đọc ({eq['read_total']}) == Thêm ({eq['inserted']}) + Cập nhật ({eq['updated']}) + Bỏ qua ({eq['skipped']}) + Cách ly ({eq['rejected']}) ·
+    <strong>Phương trình bất biến 1-1:</strong> Đọc ({eq['read_total']}) == Thêm ({eq['inserted']}) + Cập nhật ({eq['updated']}){split_eq_html} + Bỏ qua ({eq['skipped']}) + Cách ly ({eq['rejected']}) ·
     <strong>Khớp:</strong> {'✅ ĐẠT' if report_data['equation_ok'] else '⚠ LỆCH (kiểm tra tách dây inline)'} ·
     <strong>Topology:</strong> {html.escape(report_data.get('topology_status',''))} ·
     <strong>Trace:</strong> {html.escape(report_data.get('trace_status',''))}
@@ -145,6 +154,8 @@ def _write_excel_report(report_data: dict[str, Any], out_xlsx: Path) -> str:
         ws.cell(1, ci).fill = fill
         ws.cell(1, ci).font = font
     eq = report_data["equation"]
+    split_extra = int(eq.get("split_extra_segments", 0)) + int(eq.get("split_extra_points", 0))
+    logical_loaded = int(eq["inserted"]) + int(eq["updated"]) - split_extra
     for k, v in [
         ("Batch ID", report_data.get("batch_id", "")),
         ("Workspace", report_data.get("workspace", "")),
@@ -152,6 +163,8 @@ def _write_excel_report(report_data: dict[str, Any], out_xlsx: Path) -> str:
         ("Read Total", eq["read_total"]),
         ("Inserted", eq["inserted"]),
         ("Updated", eq["updated"]),
+        ("Split Extra UN Elements", split_extra),
+        ("Logical PMIS Loaded", logical_loaded),
         ("Skipped", eq["skipped"]),
         ("Rejected", eq["rejected"]),
         ("Equation Match", report_data["equation_ok"]),

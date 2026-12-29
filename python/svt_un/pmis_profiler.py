@@ -167,7 +167,7 @@ def profile_pmis(
 ) -> dict[str, Any]:
     """Streaming 100% read-only profiling of PMIS Excel files/folders with exact Zero-Leak ledgers."""
     emit_progress(5, "PMIS Profiler", "Đang quét file Excel PMIS (streaming)...")
-    files = discover_excel_files(inputs)
+    files = discover_excel_files(inputs, exclude_generated=True)
     if not files:
         emit_log("WARN", "WARN-DOM-03", "Profiler", "Không tìm thấy file Excel PMIS (.xls / .xlsx).")
         return {

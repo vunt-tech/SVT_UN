@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.2 — 2026-12-29 (20-Year Principal QA/PM Review & Multi-File UX Hardening)
+### Fixed & Improved
+- **Cross-Folder Multi-File Inputs (`SvtDockPaneViewModel.cs`, `SvtDockPaneView.xaml`, `excel_viewer.py`, `cli.py`):** Enabled `Multiselect = true` and added **`+ Thêm`** / **`✕`** buttons on Tabs `SQL`, `Excel`, and `Profiler` (`; `-delimited paths), full multi-file pass-through to `sql-inspect`, `sql-export-xlsx`, `excel-inspect`, `excel-export-xlsx`, `pmis-profile`, and `un-load`.
+- **Self-Ingestion Guard & Generic Sheet-Name Isolation (`excel_viewer.py`, `pmis_profiler.py`, `un_loader.py`):** Folder scans in `pmis_profiler` and `un_loader` skip `SVT_UN`'s own generated workbooks (`Rejected_Rows*`, `PMIS_to_UN_Contract*`, `SVT_UN_Report*`, etc.); `routes_by_sname` fallback skips duplicate or generic `"Sheet1"/"Sheet2"/"Sheet3"` names across multiple files.
+- **Data-Loss Prevention on Multi-Column `NOTES` & Attributes (`un_loader.py`):** Mapping multiple PMIS columns (e.g. `Thiết bị/Công trình` + `Ghi chú`) to `NOTES`/`GIS_NOTES` now concatenates non-empty values (`" | "`) instead of overwriting with blank/`None`; non-NOTES attributes never overwrite populated values with `None`; orphan `Trụ điện` merge emits `WARN-JOIN-01`.
+- **`DRY-RUN` == `COMMIT` Parity (`un_loader.py`, `un_verifier.py`):** Fixed `UpdateAttributesOnly` `DRY-RUN` counts and added read-only `DELETE_RETIRED` preview counts; HTML & Excel Verifier reports now show both logical PMIS rows and extra UN split elements in the printed equation.
+- **Friendly Excel File-Lock Error (`cli.py`):** Catches `PermissionError` and emits `ERR-FILE-LOCK` in Vietnamese when an output `.xlsx` is open in Microsoft Excel.
+- **Gate Invalidation & UX Polish (`SvtDockPaneViewModel.cs`, `SvtDockPaneView.xaml`, `SvtModels.cs`, `DataViewerWindow.xaml/.cs`, `PreviewLayerService.cs`):**
+  - Changing `TargetWorkspacePath`, `ProfilerInputPath`, or `ContractPath` immediately invalidates stale approval gates and clears cached `schema_audit` / `ServiceTerritory` bounds.
+  - Wired `schema_audit_cache` reuse on `DRY-RUN` (local `SpatialReference(wkid)` + skipping empty SDE cursors for instant `<10s` preview runs), added `NAME_NOTE` across all `SVT_Preview.gdb` layers (`Preview_Poles`, `Preview_Devices`, `Preview_Lines`), live per-row target-field validation (`TargetFieldBorder` + `ValidationHint` tooltip), `↺ Bỏ duyệt`, 1-click `DataGridTemplateColumn` checkboxes, `IsSynchronizedWithCurrentItem="False"`, and `🔎` search labels.
+  - Replaced silent no-ops on `Zoom ServiceTerritory`, `Mở Rejected_Rows.xlsx`, `Mở Báo cáo HTML/Excel/Thư mục`, and `Đẩy sang Profiler →` with clear Vietnamese warnings/feedback.
+  - `DataViewerWindow`: disables toolbar buttons while busy, clears search on dataset switch, notes 5,000-row preview cap when filtering truncated tables, exports all multi-file Excel inputs, and shows status confirmation on `Đẩy sang Profiler →`.
+  - `PreviewLayerService`: frames the union extent of ALL added preview layers instead of only the first layer.
+
 ## v1.2.1 — 2026-12-29 (Live SDE Fast-Audit, Locale-Safe & Audit Fix Edition)
 ### Fixed & Improved
 - **Live Enterprise SDE Fast-Audit (`schema_audit.py`, `un_loader.py`, `cli.py`):** Replaced slow 49s recursive `arcpy.da.Describe(ds_path)` with `arcpy.Describe(ds_path).children` (reusing `ds_sr` and child FeatureClass list), replaced slow ~17s/class `arcpy.ListFields` with `da.Describe["fields"]` and ~2.7s `GetCount` with `SearchCursor(["OID@"])` fast count (~5x–8x faster live SDE audit), extracted `un_numeric_id` (e.g. `406`) in O(1) from system domain `<UnName>_<id>_AssociationStatus`, handled `ExportRules` `ERROR 002144` gracefully as `INFO` with O(1) read-only `UN_<id>_Rules` count fallback, and added optional `schema_audit_cache` reuse strictly for `DRY_RUN` (`COMMIT` always re-audits live).

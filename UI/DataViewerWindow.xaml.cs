@@ -28,6 +28,7 @@ namespace SVT_UN.UI
         private ViewerTableSummary _currentTable;
         private DataTable _dataTable;
         private bool _sidebarOpen = true;
+        private bool _isBusy;
         private double _lastSidebarWidth = 248;
         private readonly Dictionary<string, DataGridColumn> _columnMap = new Dictionary<string, DataGridColumn>();
         private readonly ObservableCollection<ColumnToggleItem> _colToggles = new ObservableCollection<ColumnToggleItem>();
@@ -56,9 +57,18 @@ namespace SVT_UN.UI
             ApplyDataset(dataset);
         }
 
+        private void SetBusy(bool busy)
+        {
+            _isBusy = busy;
+            BtnRefresh.IsEnabled = !busy;
+            BtnExportExcel.IsEnabled = !busy;
+        }
+
         public void ApplyDataset(ViewerDataset dataset)
         {
             _dataset = dataset ?? new ViewerDataset();
+            _searchTimer.Stop();
+            TxtSearch.Text = "";
             Title = $"SVT_UN · Trình xem {_dataset.SourceType} ({_dataset.SourceSummary})";
             TxtSourceBadge.Text = _dataset.SourceType ?? "DATA";
             TxtVerifyBadge.Text = string.IsNullOrEmpty(_dataset.VerificationBadge)
@@ -252,8 +262,11 @@ namespace SVT_UN.UI
 
             var shown = _dataTable.DefaultView.Count;
             var skipTxt = _currentTable.SkippedRows > 0 ? $" · Bỏ {_currentTable.SkippedRows} dòng tiêu đề (hdr={_currentTable.HeaderRow})" : "";
+            var truncTxt = (!string.IsNullOrEmpty(q) && _currentTable.Rows.Count < _currentTable.RowCount)
+                ? $" · (Đang lọc trên {_currentTable.Rows.Count:N0} dòng xem trước — Tải về Excel để xem toàn bộ)"
+                : "";
             TxtStatusLeft.Text =
-                $"{_currentTable.DisplayTitle} · Hiển thị {shown:N0}/{_currentTable.RowCount:N0} dòng · {_currentTable.ColCount} cột · {_currentTable.KindOrStrategy}{skipTxt} · Có tọa độ: {_currentTable.BoundsCount:N0}";
+                $"{_currentTable.DisplayTitle} · Hiển thị {shown:N0}/{_currentTable.RowCount:N0} dòng · {_currentTable.ColCount} cột · {_currentTable.KindOrStrategy}{skipTxt} · Có tọa độ: {_currentTable.BoundsCount:N0}{truncTxt}";
         }
 
         private void OnSearchChanged(object sender, TextChangedEventArgs e)
@@ -306,10 +319,18 @@ namespace SVT_UN.UI
 
         private async void OnRefreshClick(object sender, RoutedEventArgs e)
         {
-            if (_refreshAction == null) return;
-            TxtStatusLeft.Text = "Đang tải lại dữ liệu...";
-            var ds = await _refreshAction();
-            if (ds != null) ApplyDataset(ds);
+            if (_refreshAction == null || _isBusy) return;
+            SetBusy(true);
+            try
+            {
+                TxtStatusLeft.Text = "Đang tải lại dữ liệu...";
+                var ds = await _refreshAction();
+                if (ds != null) ApplyDataset(ds);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         }
 
         private void OnCopyRowClick(object sender, RoutedEventArgs e)
@@ -340,7 +361,7 @@ namespace SVT_UN.UI
 
         private async void OnExportExcelClick(object sender, RoutedEventArgs e)
         {
-            if (_dataset == null || _dataset.InputPaths.Count == 0) return;
+            if (_isBusy || _dataset == null || _dataset.InputPaths.Count == 0) return;
             var dlg = new SaveFileDialog
             {
                 Title = "Xuất dữ liệu sang Excel (.xlsx)",
@@ -349,45 +370,58 @@ namespace SVT_UN.UI
             };
             if (dlg.ShowDialog() != true) return;
 
+            SetBusy(true);
             TxtStatusLeft.Text = "Đang xuất Excel & kiểm chứng...";
-            PythonResultEnvelope res;
-            if (_dataset.SourceType == "SQL")
+            try
             {
-                res = await PythonBridge.RunAsync(
-                    "sql-export-xlsx",
-                    new { inputs = _dataset.InputPaths, output_xlsx = dlg.FileName, exclude_patterns = _dataset.ExcludePatterns },
-                    onLog: _logCallback);
-            }
-            else
-            {
-                var src = _currentTable?.FilePath ?? _dataset.InputPaths.First();
-                res = await PythonBridge.RunAsync(
-                    "excel-export-xlsx",
-                    new { input_path = src, output_xlsx = dlg.FileName },
-                    onLog: _logCallback);
-            }
-
-            if (res.Success)
-            {
-                var verifiedTxt = "Đã xuất Excel sạch thành công.";
-                if (_dataset.SourceType == "SQL" && res.Data.TryGetProperty("verification", out var v))
+                PythonResultEnvelope res;
+                if (_dataset.SourceType == "SQL")
                 {
-                    bool ok = v.TryGetProperty("verified", out var okEl) && okEl.GetBoolean();
-                    verifiedTxt = ok ? "✅ Kiểm chứng 3 lớp SQL ↔ Excel: PASS 100%" : "⚠ Kiểm chứng 3 lớp có sai lệch!";
+                    res = await PythonBridge.RunAsync(
+                        "sql-export-xlsx",
+                        new { inputs = _dataset.InputPaths, output_xlsx = dlg.FileName, exclude_patterns = _dataset.ExcludePatterns },
+                        onLog: _logCallback);
                 }
-                TxtVerifyBadge.Text = verifiedTxt;
-                TxtStatusLeft.Text = $"{verifiedTxt} → {dlg.FileName}";
+                else
+                {
+                    res = await PythonBridge.RunAsync(
+                        "excel-export-xlsx",
+                        new { inputs = _dataset.InputPaths, output_xlsx = dlg.FileName },
+                        onLog: _logCallback);
+                }
+
+                if (res.Success)
+                {
+                    var verifiedTxt = "Đã xuất Excel sạch thành công.";
+                    if (_dataset.SourceType == "SQL" && res.Data.TryGetProperty("verification", out var v))
+                    {
+                        bool ok = v.TryGetProperty("verified", out var okEl) && okEl.GetBoolean();
+                        verifiedTxt = ok ? "✅ Kiểm chứng 3 lớp SQL ↔ Excel: PASS 100%" : "⚠ Kiểm chứng 3 lớp có sai lệch!";
+                    }
+                    TxtVerifyBadge.Text = verifiedTxt;
+                    TxtStatusLeft.Text = $"{verifiedTxt} → {dlg.FileName}";
+                    try { Process.Start(new ProcessStartInfo { FileName = dlg.FileName, UseShellExecute = true }); } catch { }
+                }
+                else
+                {
+                    TxtStatusLeft.Text = $"Lỗi xuất Excel: {res.ErrorMessage}";
+                }
             }
-            else
+            finally
             {
-                TxtStatusLeft.Text = $"Lỗi xuất Excel: {res.ErrorMessage}";
+                SetBusy(false);
             }
         }
 
         private void OnPushProfilerClick(object sender, RoutedEventArgs e)
         {
-            if (_dataset?.InputPaths == null || _dataset.InputPaths.Count == 0) return;
+            if (_dataset?.InputPaths == null || _dataset.InputPaths.Count == 0)
+            {
+                TxtStatusLeft.Text = "Không có file nguồn nào để đẩy sang Profiler.";
+                return;
+            }
             _pushToProfilerAction?.Invoke(_dataset.InputPaths);
+            TxtStatusLeft.Text = $"✅ Đã đẩy {_dataset.InputPaths.Count} nguồn sang Tab Profiler trên Dockpane SVT_UN.";
         }
     }
 }

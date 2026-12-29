@@ -70,4 +70,4 @@ def test_packaged_addin_contains_and_runs_embedded_cli(tmp_path: Path):
     assert proc.returncode == 0, proc.stderr
     last = [ln for ln in proc.stdout.splitlines() if ln.strip()][-1]
     obj = json.loads(last)
-    assert obj["type"] == "result" and obj["data"]["version"] == "1.2.1"
+    assert obj["type"] == "result" and obj["data"]["version"] == "1.2.2"

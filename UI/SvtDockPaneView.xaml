@@ -190,10 +190,14 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <TextBox Grid.Column="0" Text="{Binding SqlInputPath, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" FontSize="11.5"/>
+                  <TextBox Grid.Column="0" Text="{Binding SqlInputPath, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" FontSize="11.5" ToolTip="Nhập 1 hoặc nhiều đường dẫn cách nhau bởi dấu ;"/>
                   <Button Grid.Column="1" Content="File..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseSqlFileCommand}"/>
-                  <Button Grid.Column="2" Content="Thư mục..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseSqlFolderCommand}"/>
+                  <Button Grid.Column="2" Content="+ Thêm" Style="{StaticResource SecondaryBtn}" Margin="3,0,0,0" ToolTip="Thêm tiếp file khác (kể cả khác thư mục)" Command="{Binding AddSqlFileCommand}"/>
+                  <Button Grid.Column="3" Content="Thư mục..." Style="{StaticResource SecondaryBtn}" Margin="3,0,0,0" Command="{Binding BrowseSqlFolderCommand}"/>
+                  <Button Grid.Column="4" Content="✕" Style="{StaticResource SecondaryBtn}" Padding="7,4" Margin="3,0,0,0" ToolTip="Xóa danh sách đường dẫn" Command="{Binding ClearSqlPathCommand}"/>
                 </Grid>
                 <CheckBox Content="Bỏ qua file gộp (*_all_*.sql)" IsChecked="{Binding SqlExcludeMerged}" FontSize="11" Margin="0,5,0,0"/>
                 <WrapPanel Margin="0,6,0,0">
@@ -235,10 +239,14 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <TextBox Grid.Column="0" Text="{Binding ExcelInputPath, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" FontSize="11.5"/>
+                  <TextBox Grid.Column="0" Text="{Binding ExcelInputPath, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" FontSize="11.5" ToolTip="Nhập 1 hoặc nhiều đường dẫn cách nhau bởi dấu ;"/>
                   <Button Grid.Column="1" Content="File..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseExcelFileCommand}"/>
-                  <Button Grid.Column="2" Content="Thư mục..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseExcelFolderCommand}"/>
+                  <Button Grid.Column="2" Content="+ Thêm" Style="{StaticResource SecondaryBtn}" Margin="3,0,0,0" ToolTip="Thêm tiếp file khác (kể cả khác thư mục)" Command="{Binding AddExcelFileCommand}"/>
+                  <Button Grid.Column="3" Content="Thư mục..." Style="{StaticResource SecondaryBtn}" Margin="3,0,0,0" Command="{Binding BrowseExcelFolderCommand}"/>
+                  <Button Grid.Column="4" Content="✕" Style="{StaticResource SecondaryBtn}" Padding="7,4" Margin="3,0,0,0" ToolTip="Xóa danh sách đường dẫn" Command="{Binding ClearExcelPathCommand}"/>
                 </Grid>
                 <WrapPanel Margin="0,7,0,0">
                   <Button Content="Đọc Excel &amp; Mở ProWindow" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding InspectExcelCommand}" Margin="0,0,6,4"/>
@@ -325,10 +333,14 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <TextBox Grid.Column="0" Text="{Binding ProfilerInputPath, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" FontSize="11.5"/>
+                  <TextBox Grid.Column="0" Text="{Binding ProfilerInputPath, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" FontSize="11.5" ToolTip="Nhập 1 hoặc nhiều đường dẫn cách nhau bởi dấu ;"/>
                   <Button Grid.Column="1" Content="File..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseProfilerFileCommand}"/>
-                  <Button Grid.Column="2" Content="Thư mục..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseProfilerFolderCommand}"/>
+                  <Button Grid.Column="2" Content="+ Thêm" Style="{StaticResource SecondaryBtn}" Margin="3,0,0,0" ToolTip="Thêm tiếp file khác (kể cả khác thư mục)" Command="{Binding AddProfilerFileCommand}"/>
+                  <Button Grid.Column="3" Content="Thư mục..." Style="{StaticResource SecondaryBtn}" Margin="3,0,0,0" Command="{Binding BrowseProfilerFolderCommand}"/>
+                  <Button Grid.Column="4" Content="✕" Style="{StaticResource SecondaryBtn}" Padding="7,4" Margin="3,0,0,0" ToolTip="Xóa danh sách đường dẫn" Command="{Binding ClearProfilerPathCommand}"/>
                 </Grid>
                 <WrapPanel Margin="0,7,0,0">
                   <Button Content="Quét kiểm định PMIS" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding RunProfilerCommand}" Margin="0,0,6,4"/>
@@ -429,20 +441,27 @@
 
             <WrapPanel Margin="0,0,0,6">
               <Button Content="Gợi ý Mapping tự động" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding ProposeMappingCommand}" Margin="0,0,5,4"/>
-              <Button Content="✓ Duyệt nhanh ≥95%" Style="{StaticResource SecondaryBtn}" Command="{Binding QuickApproveCommand}" Margin="0,0,5,4"/>
-              <Button Content="✓ Duyệt Sheet đang chọn" Style="{StaticResource SecondaryBtn}" Command="{Binding ApproveCurrentSheetCommand}" Margin="0,0,5,4"/>
+              <Button Content="✓ Duyệt ≥95%" Style="{StaticResource SecondaryBtn}" Command="{Binding QuickApproveCommand}" Margin="0,0,5,4"/>
+              <Button Content="✓ Duyệt đang lọc" Style="{StaticResource SecondaryBtn}" Command="{Binding ApproveCurrentSheetCommand}" Margin="0,0,5,4"/>
+              <Button Content="↺ Bỏ duyệt" Style="{StaticResource SecondaryBtn}" Command="{Binding UnapproveFilteredCommand}" Margin="0,0,5,4"/>
               <Button Content="🔒 Ký &amp; Xuất Contract.xlsx" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding SignExportContractCommand}" Margin="0,0,5,4"/>
               <Button Content="Nạp &amp; Kiểm chứng Contract" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding LoadVerifyContractCommand}" Margin="0,0,0,4"/>
             </WrapPanel>
 
             <DataGrid ItemsSource="{Binding SheetRoutings}" Style="{StaticResource CleanGrid}" IsReadOnly="False" MaxHeight="145" Margin="0,0,0,6">
               <DataGrid.Columns>
-                <DataGridCheckBoxColumn Header="Nạp" Binding="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" Width="40"/>
+                <DataGridTemplateColumn Header="Nạp" Width="40">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Sheet PMIS" Binding="{Binding SourceSheet}" IsReadOnly="True" Width="1.2*" ElementStyle="{StaticResource WrapCell}"/>
                 <DataGridTemplateColumn Header="Lớp UN Đích" Width="1.3*">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                      <ComboBox IsEditable="True" Text="{Binding TargetClass, UpdateSourceTrigger=PropertyChanged}"
+                      <ComboBox IsEditable="True" IsSynchronizedWithCurrentItem="False" Text="{Binding TargetClass, UpdateSourceTrigger=PropertyChanged}"
                                 ItemsSource="{Binding DataContext.AvailableTargetClasses, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                 FontSize="10.5" Padding="3,1"/>
                     </DataTemplate>
@@ -453,7 +472,7 @@
                 <DataGridTemplateColumn Header="Terminal" Width="82">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                      <ComboBox IsEditable="True" Text="{Binding TerminalConfig, UpdateSourceTrigger=PropertyChanged}"
+                      <ComboBox IsEditable="True" IsSynchronizedWithCurrentItem="False" Text="{Binding TerminalConfig, UpdateSourceTrigger=PropertyChanged}"
                                 ItemsSource="{Binding DataContext.AvailableTerminals, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                 FontSize="10.5" Padding="3,1"/>
                     </DataTemplate>
@@ -467,23 +486,32 @@
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="1.3*"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
               </Grid.ColumnDefinitions>
               <TextBlock Grid.Column="0" Text="Lọc Sheet:" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"/>
               <ComboBox Grid.Column="1" ItemsSource="{Binding MappingSheetFilterOptions}" SelectedItem="{Binding SelectedMappingSheetFilter}" FontSize="11" Margin="0,0,6,0"/>
-              <TextBox Grid.Column="2" Text="{Binding MappingSearchText, UpdateSourceTrigger=PropertyChanged}" Padding="5,2" FontSize="11" ToolTip="Tìm nhanh tên cột PMIS hoặc UN"/>
+              <TextBlock Grid.Column="2" Text="🔎" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11" Foreground="#64748B"/>
+              <TextBox Grid.Column="3" Text="{Binding MappingSearchText, UpdateSourceTrigger=PropertyChanged}" Padding="5,2" FontSize="11" ToolTip="Tìm nhanh tên cột PMIS hoặc UN"/>
             </Grid>
 
             <DataGrid ItemsSource="{Binding FilteredFieldMappings}" Style="{StaticResource CleanGrid}" IsReadOnly="False" MaxHeight="240">
               <DataGrid.Columns>
-                <DataGridCheckBoxColumn Header="Duyệt" Binding="{Binding IsApproved, UpdateSourceTrigger=PropertyChanged}" Width="48"/>
+                <DataGridTemplateColumn Header="Duyệt" Width="48">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <CheckBox IsChecked="{Binding IsApproved, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Sheet" Binding="{Binding SourceSheet}" IsReadOnly="True" Width="0.9*" ElementStyle="{StaticResource WrapCell}"/>
                 <DataGridTextColumn Header="Cột PMIS" Binding="{Binding SourceCol}" IsReadOnly="True" Width="1.1*" ElementStyle="{StaticResource WrapCell}"/>
                 <DataGridTemplateColumn Header="Cột UN Đích" Width="1.3*">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                      <ComboBox IsEditable="True" Text="{Binding TargetCol, UpdateSourceTrigger=PropertyChanged}"
+                      <ComboBox IsEditable="True" IsSynchronizedWithCurrentItem="False" Text="{Binding TargetCol, UpdateSourceTrigger=PropertyChanged}"
                                 ItemsSource="{Binding DataContext.AvailableTargetFields, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                BorderBrush="{Binding TargetFieldBorder}" BorderThickness="1.2" ToolTip="{Binding ValidationHint}"
                                 FontSize="10.5" Padding="3,1"/>
                     </DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
@@ -666,7 +694,8 @@
                 <Button Content="PASS" Style="{StaticResource FilterPill}" Command="{Binding SetLogFilterCommand}" CommandParameter="PASS"/>
                 <Button Content="WARN" Style="{StaticResource FilterPill}" Command="{Binding SetLogFilterCommand}" CommandParameter="WARN"/>
                 <Button Content="ERROR" Style="{StaticResource FilterPill}" Command="{Binding SetLogFilterCommand}" CommandParameter="ERROR"/>
-                <TextBox Width="115" Text="{Binding LogSearchText, UpdateSourceTrigger=PropertyChanged}" Padding="4,1" FontSize="10.5" Margin="4,0"/>
+                <TextBlock Text="🔎" VerticalAlignment="Center" Margin="5,0,2,0" FontSize="10.5" Foreground="#64748B"/>
+                <TextBox Width="112" Text="{Binding LogSearchText, UpdateSourceTrigger=PropertyChanged}" Padding="4,1" FontSize="10.5" Margin="2,0,4,0" ToolTip="Lọc nhật ký theo mã hoặc nội dung"/>
                 <Button Content="⧉ Copy" Style="{StaticResource FilterPill}" Command="{Binding CopyLogCommand}"/>
                 <Button Content="📂 Log" Style="{StaticResource FilterPill}" Command="{Binding OpenLogFileCommand}"/>
                 <Button Content="Xóa" Style="{StaticResource FilterPill}" Command="{Binding ClearLogCommand}"/>

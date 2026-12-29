@@ -60,8 +60,9 @@ def dispatch(command: str, args: dict, cancel_file: str | None) -> dict:
     if command == "excel-export-xlsx":
         from svt_un.excel_viewer import export_clean_excel
 
+        exp_in = args.get("inputs") or [args["input_path"]]
         return export_clean_excel(
-            input_path=args["input_path"],
+            input_path=exp_in,
             output_xlsx=args["output_xlsx"],
             sheet_names=args.get("sheet_names"),
         )
@@ -172,6 +173,12 @@ def main(argv: list[str] | None = None) -> int:
         emit_log("WARN", "WARN-DOM-03", "Cancel", str(exc))
         emit_error("CANCELLED", str(exc))
         return 2
+    except PermissionError as exc:
+        fname = getattr(exc, "filename", "") or str(exc)
+        msg = f"Không thể ghi đè file đang mở trong Microsoft Excel hoặc bị khóa quyền ghi: {fname}"
+        emit_log("ERROR", "ERR-FILE-LOCK", "IO", msg)
+        emit_error("ERR-FILE-LOCK", msg, traceback.format_exc())
+        return 1
     except Exception as exc:
         emit_error("ERR-RUNTIME", str(exc), traceback.format_exc())
         return 1

@@ -1,13 +1,13 @@
-# SVT_UN v1.2.0 — ArcGIS Pro Utility Network Suite (Deep UN & Commercial UX Edition)
+# SVT_UN v1.2.2 — ArcGIS Pro Utility Network Suite (Principal QA-Hardened Edition)
 
 Bộ công cụ Add-in thương mại **1-click (`SVT_UN.esriAddinX`)** dành cho **ArcGIS Pro 3.8**, tích hợp:
-1. **SQL Viewer & Export Excel (`ProWindow` native):** Đọc `.sql` chỉ-đọc, xem toàn màn hình (`DataGrid` ảo hóa + ghim cột + `Zoom →` trên bản đồ), xuất `.xlsx` kiểm chứng 3 lớp.
-2. **Excel Viewer (PMIS / Raw · `ProWindow` native):** Tự bỏ 5 dòng tiêu đề hành chính (`.xls`/`.xlsx`), nhận diện 17 cột lõi PMIS, phân loại chiến lược tọa độ (`X/Y`, `Auto-Join`, `Polyline Z`).
-3. **Schema Inspector:** Kiểm định chỉ-đọc `.sde` / `.geodatabase` (CRS, Z/M, `ServiceTerritory`, Subtypes, Domains, `ASSETTYPE ≤ 1023`, `SplitPolicy`, Tiers) kèm chốt khóa **`ERR-SCHEMA-01`**.
-4. **PMIS Profiler:** Quét kiểm định khóa `PMIS_ID` (`ERR-KEY-04`), đảo `Lat/Lon` (`WARN-GEO-03`), biên `ServiceTerritory` (`ERR-GEO-01`), độ phủ `Auto-Join` (`WARN-JOIN-01`), xuất `Rejected_Rows.xlsx`.
-5. **Mapping Studio:** Fuzzy match tiếng Việt (bắt cả lỗi chính tả như `Mã đườn dây`), `PMIS_to_UN_Contract.xlsx` có **Dropdown động** và **SHA-256 Contract Hash** chống sửa lén.
-6. **UN Loader:** Cơ chế **Duyệt 3 Chốt** bảo vệ `COMMIT`, chạy `DRY-RUN`/`COMMIT` qua `arcpy.da.Editor` + `SHAPE@XYZ` + `Auto-Join` + `Polyline Z` (`STTPMIS`) + `Snap/Split` + `UPSERT` giữ nguyên `GlobalID` + chế độ `Chỉ cập nhật thuộc tính` + `ImportAssociations` + tùy chọn `ImportSubnetworkControllers`.
-7. **Topology Verifier:** Hỗ trợ `EnableNetworkTopology` (`ONLY_ERRORS` hoặc `ENABLE_TOPO`), `ValidateNetworkTopology`, `Connected Trace`, đối soát 1-1 và xuất báo cáo HTML/Excel nghiệm thu.
+1. **SQL Viewer & Export Excel (`ProWindow` native):** Hỗ trợ thêm nhiều file `.sql` xuyên thư mục (`+ Thêm` / đa chọn / `✕`), quét đệ quy + loại trừ file gộp `*_all_*.sql`, xem toàn màn hình (`DataGrid` ảo hóa + ghim cột + `Zoom →` trên bản đồ + debounce `180ms` + phím `Esc`), xuất `.xlsx` kiểm chứng 3 lớp.
+2. **Excel Viewer (PMIS / Raw · `ProWindow` native):** Hỗ trợ thêm nhiều file `.xls`/`.xlsx` hoặc cả thư mục, tự bỏ dòng tiêu đề hành chính, nhận diện 17 cột lõi PMIS, phân loại chiến lược tọa độ (`X/Y`, `Auto-Join`, `Polyline Z`), xuất `.xlsx` sạch gộp nhiều file chống trùng tên sheet 31 ký tự.
+3. **Schema Inspector:** Kiểm định nhanh chỉ-đọc `.sde` / `.geodatabase` (`da.Describe["fields"]` + `SearchCursor` count + `un_numeric_id` O(1) + fallback `ERROR 002144`), kiểm tra CRS, Z/M, `ServiceTerritory`, Subtypes, Domains, `ASSETTYPE ≤ 1023`, `SplitPolicy`, Tiers kèm chốt khóa **`ERR-SCHEMA-01`**.
+4. **PMIS Profiler:** Quét kiểm định đa file (chặn tự nạp ngược file `Contract`/`Rejected_Rows`), khóa `PMIS_ID` (`ERR-KEY-04`), đảo `Lat/Lon` (`WARN-GEO-03`), biên `ServiceTerritory` (`ERR-GEO-01`), Multi-Hop `Auto-Join` 1–6 cấp kể cả >20k cột, xuất `Rejected_Rows.xlsx` 5 sheet.
+5. **Mapping Studio:** Fuzzy match tiếng Việt, Checkbox 1-click, viền cam cảnh báo trực quan khi cột đích thiếu trên lớp UN, `↺ Bỏ duyệt`, giữ `_Domain_Mapping` khi ký lại, `PMIS_to_UN_Contract.xlsx` có **Dropdown động** và **SHA-256 Contract Hash**.
+6. **UN Loader:** Cơ chế **Duyệt 3 Chốt** tự động reset khi đổi Workspace / Nguồn / Contract, chạy `DRY-RUN` (tái dùng `schema_audit_cache`, đồng bộ số liệu `UpdateAttributesOnly` & `DELETE_RETIRED` 1-1 với `COMMIT`) / `COMMIT` qua `arcpy.da.Editor` + `SHAPE@XYZ` + `Multi-Hop` + `Multi-Batch` cột sẵn có + `Anti-Stacking Radial Offset` + `Auto-Terminals` + gộp `NOTES` không ghi đè + `SVT_Preview.gdb` frame toàn mạng.
+7. **Topology Verifier:** Hỗ trợ `EnableNetworkTopology` (`ONLY_ERRORS` hoặc `ENABLE_TOPO`), `ValidateNetworkTopology`, `Connected Trace`, chặn báo xanh giả khi Topology/Trace lỗi, hiển thị tách bạch dòng gốc & phần tử tách UN trên báo cáo HTML/Excel nghiệm thu.
 
 ## Mở & Phát triển (Visual Studio / VS Code)
 - Mở trực tiếp [SVT_UN.sln](SVT_UN.sln) bằng Visual Studio 2022+ (`.NET 8`, `x64`, WPF).
