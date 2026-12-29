@@ -1,0 +1,12 @@
+bin/
+obj/
+dist/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+tests/tmp_*/
+.vs/
+*.user
+*.suo
+*.log
