@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.2.1 — 2026-12-29 (Live SDE Fast-Audit, Locale-Safe & Audit Fix Edition)
+### Fixed & Improved
+- **Live Enterprise SDE Fast-Audit (`schema_audit.py`, `un_loader.py`, `cli.py`):** Replaced slow 49s recursive `arcpy.da.Describe(ds_path)` with `arcpy.Describe(ds_path).children` (reusing `ds_sr` and child FeatureClass list), replaced slow ~17s/class `arcpy.ListFields` with `da.Describe["fields"]` and ~2.7s `GetCount` with `SearchCursor(["OID@"])` fast count (~5x–8x faster live SDE audit), extracted `un_numeric_id` (e.g. `406`) in O(1) from system domain `<UnName>_<id>_AssociationStatus`, handled `ExportRules` `ERROR 002144` gracefully as `INFO` with O(1) read-only `UN_<id>_Rules` count fallback, and added optional `schema_audit_cache` reuse strictly for `DRY_RUN` (`COMMIT` always re-audits live).
+- **O(1) UN Associations Lookup (`un_loader.py`):** `_find_un_associations_table` now resolves `UN_<id>_Associations` directly from domain metadata in O(1) before falling back to `ListTables` (restricting numeric fallback strictly to local GDBs, never remote `.sde`).
+- **Multi-Batch Pole Fallback & Split-Child Equation Fix (`un_loader.py`):** Seeds `MultiHopSpatialIndex` and polyline builder from existing `StructureJunction` poles already committed in UN for equipment-only follow-up batches; prevents double-rejection of synthetic `is_split_child` (`_BUS`) rows when their parent `SPLIT_ASSEMBLY_JUNCTION` is rejected so `equation_ok` stays `True`; emits explicit `WARN-DOM-03` when a mapped `target_un_field` does not exist in its target UN class.
+- **Strict Verifier Gate (`un_verifier.py`):** `passed` now requires topology and trace status not to start with `WARN`/`ERROR`, preventing false-green `PASS-LOAD-01`.
+- **Large Pole Sheet Indexing (`pmis_profiler.py`):** Always indexes `is_pole` rows into `MultiHopSpatialIndex` even on sheets > 20,000 rows.
+- **SQL & Excel Viewers (`sql_viewer.py`, `excel_viewer.py`):** Recursive `rglob("*.sql")` subfolder scanning + UI checkbox to exclude merged files (`*_all_*.sql`, persisted in `SessionStore`); `export_clean_excel` now supports folder input with automatic 31-char sheet-name deduplication.
+- **C# Native ArcGIS Pro UX & Safety (`SvtDockPaneViewModel.cs`, `SvtDockPaneView.xaml`, `DataViewerWindow.xaml.cs`, `PythonBridge.cs`):**
+  - Locale-safe `CultureInfo.InvariantCulture` parsing (with `,` → `.`) for `SnapToleranceText` and `OffsetRadiusText` (fixes `vi-VN` Windows `"0.50"` → `50.0m` bug).
+  - Preserves `_Domain_Mapping` rows on Contract re-sign (`_loadedDomainMappings`).
+  - Atomic busy lock (`Interlocked.CompareExchange`) + `IsEnabled="{Binding IsNotRunning}"` on Python action buttons + safe `currentProc` guard in `PythonBridge.cs`.
+  - Native ArcGIS Pro `OpenItemDialog` (`ItemFilters.Geodatabases`) replacing `MessageBox Yes/No/Cancel` in `BrowseWorkspace()`.
+  - `DataViewerWindow`: hides `Zoom →` button when `!HasZoom`, single-pass safe `RowFilter` escaping with 180ms `DispatcherTimer` debounce, and `Escape` key closes popup/window.
+- **Live SDE Reachability Test (`test_phase1_viewers_and_audit.py`) & Phase 7 Suite (`test_phase7_v121_audit_fixes.py`):** Switched `EUNDemo_uno.sde` probe from hardcoded TCP `1433` (misses named instance `GISUAT` dynamic port) to `arcpy.Describe`, and added 6 regression tests covering all `v1.2.1` fixes.
+
 ## v1.2.0 — 2026-12-29 (Deep UN & Commercial UX Edition)
 ### Added & Upgraded
 - **Anti-Stacking Radial Offset (`geometry_builder.py`):** Eliminates stacked-point UN errors by keeping 1 inline anchor (`CBD` / `_BUS` / `StructureJunction`) at `(X, Y)` and shifting co-located devices onto a deterministic circle (`R = 0.85m`) + emitting `JUNCTION_JUNCTION_CONNECTIVITY` Associations CSV & spider-leg links.

@@ -1,4 +1,4 @@
-"""3-Gate Safe Idempotent UN Loader v1.2.0:
+"""3-Gate Safe Idempotent UN Loader v1.2.1:
 - Streaming Zero-Leak reader (ws.reset_dimensions + EVN-ICT footer stripping + Level-1 physical ledger)
 - 1->2 Split (SPLIT_ASSEMBLY_JUNCTION -> ElectricAssembly + internal ElectricJunction _BUS)
 - N->1 Merge (MERGE_INTO:StructureJunction -> 'Trụ điện 22kV' merged into 'Vị trí 22kV')
@@ -17,6 +17,7 @@ import datetime as _dt
 import hashlib
 import json
 import os
+import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Iterator
@@ -55,6 +56,19 @@ LOAD_ORDER = (
 REVERSE_DELETE_ORDER = tuple(reversed(LOAD_ORDER))
 NON_SPATIAL_CLASSES = {"StructureJunctionObject", "ElectricJunctionObject", "StructureEdgeObject", "ElectricEdgeObject"}
 RETIRED_TOKENS = ("khong van hanh", "chua van hanh", "thanh ly", "retired", "da thao do")
+SPECIAL_TARGET_FIELDS = {
+    "IGNORE",
+    "SHAPE@X",
+    "SHAPE@Y",
+    "SHAPE@XY_STR",
+    "JOIN_KEY:MA_VITRI",
+    "SEARCH_ID",
+    "PARENT_SEARCH_ID",
+    "SORT_KEY:STTPMIS",
+    "LINE_FROM",
+    "LINE_TO",
+    "PMIS_ID",
+}
 
 
 def _inputs_signature(excel_inputs: list[str | Path], contract_hash: str, workspace: str) -> str:
@@ -177,6 +191,21 @@ def _extract_records_from_contract(
             fmaps = fmaps_by_sheet.get(rkey, [])
             cls_meta = schema_classes.get(effective_cls, {})
             cls_fields_meta = {fl["name"].upper(): fl for fl in cls_meta.get("fields", [])}
+            missing_target_fields: list[str] = []
+            for fm in fmaps:
+                tcol = str(fm.get("target_un_field", "")).strip()
+                tu = tcol.upper()
+                if not tu or tu in SPECIAL_TARGET_FIELDS:
+                    continue
+                if tu not in cls_fields_meta and tcol not in missing_target_fields:
+                    missing_target_fields.append(tcol)
+            if missing_target_fields:
+                emit_log(
+                    "WARN",
+                    "WARN-DOM-03",
+                    "Mapping",
+                    f"Sheet '{sname}' → {effective_cls}: {len(missing_target_fields)} cột đích không tồn tại trong lớp UN đích ({', '.join(missing_target_fields[:6])}).",
+                )
             headers = ledger["headers"]
             col_to_idx = {h: i for i, h in enumerate(headers)}
             status_col_idx = next((i for i, h in enumerate(headers) if norm_key(h) in ("tinh trang van hanh", "trang thai")), None)
@@ -522,7 +551,44 @@ def _precheck_rules_coverage(
     return sorted(missing)
 
 
-def _find_un_associations_table(arcpy_mod: Any, workspace: str, class_full_names: dict[str, str]) -> str | None:
+def _find_un_associations_table(
+    arcpy_mod: Any,
+    workspace: str,
+    class_full_names: dict[str, str],
+    domains: dict[str, Any] | list[str] | None = None,
+) -> str | None:
+    prefixes = [""]
+    for fn in class_full_names.values():
+        if "." in fn:
+            p = fn.split(".", 1)[0] + "."
+            if p not in prefixes:
+                prefixes.append(p)
+
+    # 1. O(1) lookup via '<UnName>_<id>_AssociationStatus' system domain name (avoids 34x Exists loop on remote SDE!)
+    domain_names: list[str] = []
+    if isinstance(domains, dict):
+        domain_names = [str(k) for k in domains.keys()]
+    elif isinstance(domains, (list, tuple, set)):
+        domain_names = [str(k) for k in domains]
+    else:
+        try:
+            domain_names = [d.name for d in (arcpy_mod.da.ListDomains(workspace) or [])]
+        except Exception:
+            domain_names = []
+
+    for dname in domain_names:
+        m = re.search(r"_(\d+)_AssociationStatus$", dname, re.I)
+        if m:
+            nid = m.group(1)
+            for pref in prefixes:
+                cand = os.path.join(workspace, f"{pref}UN_{nid}_Associations")
+                try:
+                    if arcpy_mod.Exists(cand):
+                        return cand
+                except Exception:
+                    continue
+
+    # 2. Fallback: ListTables wildcard scan
     old_ws = arcpy_mod.env.workspace
     try:
         arcpy_mod.env.workspace = workspace
@@ -534,20 +600,16 @@ def _find_un_associations_table(arcpy_mod: Any, workspace: str, class_full_names
     finally:
         arcpy_mod.env.workspace = old_ws
 
-    prefixes = [""]
-    for fn in class_full_names.values():
-        if "." in fn:
-            p = fn.split(".", 1)[0] + "."
-            if p not in prefixes:
-                prefixes.append(p)
-    for pref in prefixes:
-        for nid in range(1, 35):
-            cand = os.path.join(workspace, f"{pref}UN_{nid}_Associations")
-            try:
-                if arcpy_mod.Exists(cand):
-                    return cand
-            except Exception:
-                continue
+    # 3. Local GDB-only numeric fallback (never scan range over remote .sde WAN/LAN)
+    if not str(workspace).lower().endswith(".sde"):
+        for pref in prefixes:
+            for nid in range(1, 15):
+                cand = os.path.join(workspace, f"{pref}UN_{nid}_Associations")
+                try:
+                    if arcpy_mod.Exists(cand):
+                        return cand
+                except Exception:
+                    continue
     return None
 
 
@@ -567,6 +629,7 @@ def run_un_load(
     out_dir: str | Path | None = None,
     cancel_file: str | None = None,
     dry_run_receipt: str | None = None,
+    schema_audit_cache: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     import arcpy
 
@@ -575,9 +638,16 @@ def run_un_load(
     out_base = Path(out_dir) if out_dir else Path(os.environ.get("LOCALAPPDATA", ".")) / "SVT_UN" / "output"
     out_base.mkdir(parents=True, exist_ok=True)
 
-    # STEP 1: Gates
+    # STEP 1: Gates (COMMIT ALWAYS runs fresh live audit; DRY_RUN may reuse matching schema_audit_cache)
     emit_progress(8, "Step 1/6 · Gates", "Kiểm định Schema UN, Rules & chữ ký Contract...")
-    audit = audit_un_schema(workspace)
+    use_cached = (
+        mode_u == "DRY_RUN"
+        and isinstance(schema_audit_cache, dict)
+        and str(schema_audit_cache.get("workspace", "")).lower() == str(workspace).lower()
+        and isinstance(schema_audit_cache.get("catalog"), dict)
+        and bool(schema_audit_cache.get("feature_dataset"))
+    )
+    audit = schema_audit_cache if use_cached else audit_un_schema(workspace)
     contract = load_and_verify_contract_xlsx(contract_path)
 
     if mode_u == "COMMIT":
@@ -627,6 +697,11 @@ def run_un_load(
     poles_valid: list[dict[str, Any]] = []
     spatial_idx = MultiHopSpatialIndex()
 
+    ds_sr = arcpy.Describe(audit["feature_dataset"]).spatialReference
+    proj_xy, proj_back_4326, datum_tx = get_projection_helper(arcpy, ds_sr)
+    if datum_tx:
+        emit_log("INFO", "INF-INIT-00", "Project", f"Áp dụng phép chuyển Datum tự động: {datum_tx}")
+
     if not update_attributes_only:
         for p in poles_all:
             if p.get("lon") is None or p.get("lat") is None:
@@ -653,6 +728,43 @@ def run_un_load(
             )
         recs_by_class["StructureJunction"] = poles_valid
 
+        # Multi-batch fallback: seed MultiHopSpatialIndex with existing StructureJunction poles already in UN
+        poles_for_lines = list(poles_valid)
+        has_dependent = any(recs_by_class.get(cn) for cn in ("ElectricAssembly", "ElectricDevice", "ElectricJunction", "ElectricLine"))
+        sj_meta = schema_classes.get("StructureJunction")
+        if has_dependent and sj_meta and int(sj_meta.get("count", 0)) > 0:
+            sj_fmap = {f["name"].upper(): f["name"] for f in sj_meta.get("fields", [])}
+            if "PMIS_ID" in sj_fmap:
+                batch_pole_ids = {p["pmis_id"] for p in poles_valid}
+                existing_pole_cnt = 0
+                try:
+                    with arcpy.da.SearchCursor(sj_meta["catalog_path"], [sj_fmap["PMIS_ID"], "SHAPE@XY"]) as pcur:
+                        for pid_v, xy in pcur:
+                            pid_s = str(pid_v or "").strip()
+                            if not pid_s or pid_s in batch_pole_ids or not xy or xy[0] is None or xy[1] is None:
+                                continue
+                            lon_e, lat_e = proj_back_4326(float(xy[0]), float(xy[1]))
+                            spatial_idx.register_node(
+                                node_id=pid_s,
+                                lon=lon_e,
+                                lat=lat_e,
+                                is_pole=True,
+                                sheet_name="StructureJunction(existing)",
+                            )
+                            poles_for_lines.append({
+                                "pmis_id": pid_s,
+                                "lon": lon_e,
+                                "lat": lat_e,
+                                "name": pid_s,
+                                "feeder": "",
+                                "sort_key": None,
+                            })
+                            existing_pole_cnt += 1
+                    if existing_pole_cnt > 0:
+                        emit_log("INFO", "INF-INIT-00", "MultiBatch", f"Đã nạp bổ sung {existing_pole_cnt} Cột sẵn có trong UN vào bộ chỉ mục Multi-Hop.")
+                except Exception as exc:
+                    emit_log("WARN", "WARN-DOM-03", "MultiBatch", f"Không đọc được Cột sẵn có trong StructureJunction: {exc}")
+
         for cname in ("ElectricAssembly", "ElectricDevice", "ElectricJunction"):
             for eq in recs_by_class.get(cname, []):
                 spatial_idx.register_node(
@@ -670,6 +782,9 @@ def run_un_load(
             resolved, unmatched, jcnt = auto_join_equipment_coords(recs_by_class[cls_name], spatial_idx)
             joined_total += jcnt
             for u in unmatched:
+                if u.get("is_split_child"):
+                    split_extra_points = max(0, split_extra_points - 1)
+                    continue
                 rejected_rows.append({
                     "code": "ERR-GEO-01", "severity": "ERROR", "file_name": u["source_file"], "sheet_name": u["source_sheet"],
                     "excel_row": u["excel_row"], "pmis_id": u["pmis_id"],
@@ -679,6 +794,9 @@ def run_un_load(
             for eq in resolved:
                 ok_b, dist_m = check_within_bounds(eq["lon"], eq["lat"], bounds)
                 if not ok_b:
+                    if eq.get("is_split_child"):
+                        split_extra_points = max(0, split_extra_points - 1)
+                        continue
                     rejected_rows.append({
                         "code": "ERR-GEO-01", "severity": "ERROR", "file_name": eq["source_file"], "sheet_name": eq["source_sheet"],
                         "excel_row": eq["excel_row"], "pmis_id": eq["pmis_id"],
@@ -692,7 +810,7 @@ def run_un_load(
             emit_log("WARN", "WARN-JOIN-01", "Loader", f"Đã Multi-Hop Auto-Join tọa độ cho {joined_total} thiết bị/trạm từ cây Vị trí.")
 
         if "ElectricLine" in recs_by_class:
-            res_lines, unres_lines = build_tree_ordered_polylines(recs_by_class["ElectricLine"], poles_valid)
+            res_lines, unres_lines = build_tree_ordered_polylines(recs_by_class["ElectricLine"], poles_for_lines)
             for ul in unres_lines:
                 rejected_rows.append({
                     "code": "ERR-GEO-01", "severity": "ERROR", "file_name": ul["source_file"], "sheet_name": ul["source_sheet"],
@@ -704,10 +822,6 @@ def run_un_load(
 
     # STEP 4: Dynamic Projection + Snapping/Splitting + Auto Terminals + Anti-Stacking Radial Offset
     emit_progress(58, "Step 4/6 · Snap & Terminals", "Project động, Snap/Split, gán Terminal & tách chồng điểm...")
-    ds_sr = arcpy.Describe(audit["feature_dataset"]).spatialReference
-    proj_xy, _, datum_tx = get_projection_helper(arcpy, ds_sr)
-    if datum_tx:
-        emit_log("INFO", "INF-INIT-00", "Project", f"Áp dụng phép chuyển Datum tự động: {datum_tx}")
 
     snap_warns: list[dict[str, Any]] = []
     offset_links: list[dict[str, Any]] = []
@@ -731,8 +845,12 @@ def run_un_load(
             proj_points, proj_lines, tolerance_m=snap_tolerance_m, split_inline=True
         )
         split_extra_segments = max(0, len(final_lines) - orig_line_cnt)
+        pt_by_id = {pt["pmis_id"]: pt for pt in snapped_pts}
         rejected_pid = {r["pmis_id"] for r in snap_rejs}
         for sr in snap_rejs:
+            if pt_by_id.get(sr["pmis_id"], {}).get("is_split_child"):
+                split_extra_points = max(0, split_extra_points - 1)
+                continue
             rejected_rows.append({
                 "code": sr["code"], "severity": "ERROR", "file_name": "", "sheet_name": "", "excel_row": "",
                 "pmis_id": sr["pmis_id"], "reason": sr["detail"],
@@ -947,7 +1065,7 @@ def run_un_load(
                             retired_guids.add(gid.upper())
 
                 if retired_guids:
-                    assoc_tbl = _find_un_associations_table(arcpy, workspace, class_full_names)
+                    assoc_tbl = _find_un_associations_table(arcpy, workspace, class_full_names, domains=schema_domains)
                     if assoc_tbl:
                         with arcpy.da.UpdateCursor(assoc_tbl, ["OID@", "FROMGLOBALID", "TOGLOBALID"]) as acur:
                             for _oid, fg, tg in acur:

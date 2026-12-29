@@ -81,15 +81,14 @@ def test_schema_audit_demo_mobile_gdb_readonly(tmp_path: Path):
 
 
 def test_schema_audit_eundemo_sde_readonly():
-    import socket
+    import arcpy
 
     if not EUNDEMO_SDE.exists():
         pytest.skip("EUNDemo_uno.sde not present")
     try:
-        with socket.create_connection(("192.168.3.68", 1433), timeout=1.5):
-            pass
-    except OSError:
-        pytest.skip("SQL Server 192.168.3.68:1433 currently unreachable (LAN/VPN offline)")
+        arcpy.Describe(str(EUNDEMO_SDE))
+    except Exception as exc:
+        pytest.skip(f"EUNDemo_uno.sde unreachable: {exc}")
     res = audit_un_schema(str(EUNDEMO_SDE))
     # Must NEVER unlock COMMIT on live EUNDemo while Subtypes/Domains/Tiers are incomplete
     assert res["schema_ready"] is False
@@ -97,6 +96,7 @@ def test_schema_audit_eundemo_sde_readonly():
     assert res["spatial_reference"]["wkid"] == 3857
     assert res["spatial_reference"]["has_z"] is True
     assert res["spatial_reference"]["has_m"] is True
+    assert res["catalog"]["un_numeric_id"] == "406"
     b = res["service_territory_bounds"]
     assert b is not None and 107.0 < b["min_lon"] < 108.0 and 11.0 < b["min_lat"] < 12.0
     assert any(c["status"] == "ERR-SCHEMA-01" for c in res["checks"])

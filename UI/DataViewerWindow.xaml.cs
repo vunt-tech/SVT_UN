@@ -6,12 +6,14 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Controls;
 using Microsoft.Win32;
@@ -32,6 +34,7 @@ namespace SVT_UN.UI
         private readonly Action<List<string>> _pushToProfilerAction;
         private readonly Func<Task<ViewerDataset>> _refreshAction;
         private readonly Action<LogEntry> _logCallback;
+        private readonly DispatcherTimer _searchTimer;
 
         public DataViewerWindow(
             ViewerDataset dataset,
@@ -43,6 +46,8 @@ namespace SVT_UN.UI
             _pushToProfilerAction = pushToProfilerAction;
             _refreshAction = refreshAction;
             _logCallback = logCallback;
+            _searchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+            _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ApplySearchFilter(); };
             ColPickerList.ItemsSource = _colToggles;
 
             if (FrameworkApplication.Current?.MainWindow != null)
@@ -99,6 +104,7 @@ namespace SVT_UN.UI
             dt.Columns.Add("_RowNo", typeof(int));
             dt.Columns.Add("_RecordId", typeof(string));
             dt.Columns.Add("_RowIdx", typeof(int));
+            dt.Columns.Add("_HasZoom", typeof(bool));
 
             var safeNames = new Dictionary<string, string>();
             int colIdx = 0;
@@ -117,6 +123,7 @@ namespace SVT_UN.UI
                 dr["_RowNo"] = r.RowNo;
                 dr["_RecordId"] = r.RecordId ?? "";
                 dr["_RowIdx"] = i;
+                dr["_HasZoom"] = r.HasZoom;
                 foreach (var kv in safeNames)
                 {
                     dr[kv.Value] = r.Values.TryGetValue(kv.Key, out var val) ? (val ?? "") : "";
@@ -152,6 +159,7 @@ namespace SVT_UN.UI
             factory.SetValue(Button.BackgroundProperty, new SolidColorBrush(Color.FromRgb(230, 240, 255)));
             factory.SetValue(Button.BorderThicknessProperty, new Thickness(0));
             factory.SetValue(Button.CursorProperty, Cursors.Hand);
+            factory.SetBinding(Button.VisibilityProperty, new Binding("[_HasZoom]") { Converter = new BooleanToVisibilityConverter() });
             factory.AddHandler(Button.ClickEvent, new RoutedEventHandler(OnRowZoomClick));
             zoomCol.CellTemplate = new DataTemplate { VisualTree = factory };
             GridData.Columns.Add(zoomCol);
@@ -225,14 +233,21 @@ namespace SVT_UN.UI
             }
             else
             {
-                var esc = q.Replace("'", "''").Replace("[", "[[]").Replace("%", "[%]").Replace("*", "[*]");
+                var esc = Regex.Replace(q, @"[\[\]%*]", m => $"[{m.Value}]").Replace("'", "''");
                 var clauses = new List<string> { $"[_RecordId] LIKE '%{esc}%'" };
                 foreach (DataColumn c in _dataTable.Columns)
                 {
                     if (c.ColumnName.StartsWith("C"))
                         clauses.Add($"[{c.ColumnName}] LIKE '%{esc}%'");
                 }
-                _dataTable.DefaultView.RowFilter = string.Join(" OR ", clauses);
+                try
+                {
+                    _dataTable.DefaultView.RowFilter = string.Join(" OR ", clauses);
+                }
+                catch
+                {
+                    _dataTable.DefaultView.RowFilter = "";
+                }
             }
 
             var shown = _dataTable.DefaultView.Count;
@@ -241,7 +256,11 @@ namespace SVT_UN.UI
                 $"{_currentTable.DisplayTitle} · Hiển thị {shown:N0}/{_currentTable.RowCount:N0} dòng · {_currentTable.ColCount} cột · {_currentTable.KindOrStrategy}{skipTxt} · Có tọa độ: {_currentTable.BoundsCount:N0}";
         }
 
-        private void OnSearchChanged(object sender, TextChangedEventArgs e) => ApplySearchFilter();
+        private void OnSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            _searchTimer.Stop();
+            _searchTimer.Start();
+        }
 
         private void OnToggleSidebar(object sender, RoutedEventArgs e)
         {
@@ -273,6 +292,14 @@ namespace SVT_UN.UI
             {
                 TxtSearch.Focus();
                 TxtSearch.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                if (BtnColumns.IsChecked == true)
+                    BtnColumns.IsChecked = false;
+                else
+                    Close();
                 e.Handled = true;
             }
         }
@@ -328,7 +355,7 @@ namespace SVT_UN.UI
             {
                 res = await PythonBridge.RunAsync(
                     "sql-export-xlsx",
-                    new { inputs = _dataset.InputPaths, output_xlsx = dlg.FileName },
+                    new { inputs = _dataset.InputPaths, output_xlsx = dlg.FileName, exclude_patterns = _dataset.ExcludePatterns },
                     onLog: _logCallback);
             }
             else

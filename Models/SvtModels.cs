@@ -93,6 +93,7 @@ namespace SVT_UN.Models
         public string SourceType { get; set; } // "SQL" or "EXCEL"
         public string SourceSummary { get; set; }
         public List<string> InputPaths { get; set; } = new List<string>();
+        public List<string> ExcludePatterns { get; set; } = new List<string>();
         public string VerificationBadge { get; set; }
         public List<ViewerTableSummary> Tables { get; set; } = new List<ViewerTableSummary>();
     }

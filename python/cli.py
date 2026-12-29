@@ -130,6 +130,7 @@ def dispatch(command: str, args: dict, cancel_file: str | None) -> dict:
             out_dir=args.get("out_dir"),
             cancel_file=cancel_file,
             dry_run_receipt=args.get("dry_run_receipt"),
+            schema_audit_cache=args.get("schema_audit"),
         )
 
     if command == "un-verify":

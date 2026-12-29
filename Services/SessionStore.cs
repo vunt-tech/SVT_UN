@@ -8,6 +8,7 @@ namespace SVT_UN.Services
     public class SvtSessionState
     {
         public string SqlInputPath { get; set; } = @"c:\GIS\TrungThe\insert_tuyen_471.sql";
+        public bool SqlExcludeMerged { get; set; } = true;
         public string ExcelInputPath { get; set; } = @"c:\GIS\Data\SPC\Raw\5_6111466534943598770.xlsx";
         public string TargetWorkspacePath { get; set; } = @"c:\GIS\un_pilot\EUNDemo_uno.sde";
         public string ProfilerInputPath { get; set; } = @"c:\GIS\Data\SPC\Raw\5_6111466534943598770.xlsx";

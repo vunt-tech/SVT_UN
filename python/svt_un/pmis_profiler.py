@@ -334,8 +334,8 @@ def profile_pmis(
                         "raw_preview": raw_preview,
                     })
 
-                # Register node for Multi-Hop spatial lookup (skip huge non-spatial accessory sheets > 20k rows)
-                if pk_val and not is_ref_sheet and (lon is not None or par_val or psid_val) and ledger["data_rows"] <= 20000:
+                # Register node for Multi-Hop spatial lookup (always index poles; skip huge non-pole accessory sheets > 20k rows)
+                if pk_val and not is_ref_sheet and (lon is not None or par_val or psid_val) and (is_pole or ledger["data_rows"] <= 20000):
                     spatial_idx.register_node(
                         node_id=pk_val,
                         lon=lon,

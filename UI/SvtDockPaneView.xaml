@@ -149,7 +149,7 @@
           <TextBlock Text="{Binding HeaderSubtitle}" Foreground="#DCEBFF" FontSize="10.5" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Content="↻" ToolTip="Kiểm tra lại Schema UN hiện tại" Style="{StaticResource IconBtn}" Command="{Binding RunSchemaAuditCommand}"/>
+          <Button Content="↻" ToolTip="Kiểm tra lại Schema UN hiện tại" Style="{StaticResource IconBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding RunSchemaAuditCommand}"/>
           <Button Content="?" ToolTip="Mở Quy chuẩn Mã Message &amp; Phím tắt" Style="{StaticResource IconBtn}" Command="{Binding ShowHelpCommand}"/>
         </StackPanel>
       </Grid>
@@ -195,10 +195,11 @@
                   <Button Grid.Column="1" Content="File..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseSqlFileCommand}"/>
                   <Button Grid.Column="2" Content="Thư mục..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseSqlFolderCommand}"/>
                 </Grid>
-                <WrapPanel Margin="0,7,0,0">
-                  <Button Content="Đọc SQL &amp; Mở ProWindow" Style="{StaticResource PrimaryBtn}" Command="{Binding InspectSqlCommand}" Margin="0,0,6,4"/>
+                <CheckBox Content="Bỏ qua file gộp (*_all_*.sql)" IsChecked="{Binding SqlExcludeMerged}" FontSize="11" Margin="0,5,0,0"/>
+                <WrapPanel Margin="0,6,0,0">
+                  <Button Content="Đọc SQL &amp; Mở ProWindow" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding InspectSqlCommand}" Margin="0,0,6,4"/>
                   <Button Content="Mở lại ProWindow" Style="{StaticResource SecondaryBtn}" Command="{Binding OpenSqlProWindowCommand}" Margin="0,0,6,4"/>
-                  <Button Content="⬇ Xuất Excel (3 lớp check)" Style="{StaticResource SecondaryBtn}" Command="{Binding ExportSqlExcelCommand}" Margin="0,0,0,4"/>
+                  <Button Content="⬇ Xuất Excel (3 lớp check)" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding ExportSqlExcelCommand}" Margin="0,0,0,4"/>
                 </WrapPanel>
               </StackPanel>
             </Border>
@@ -240,9 +241,9 @@
                   <Button Grid.Column="2" Content="Thư mục..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseExcelFolderCommand}"/>
                 </Grid>
                 <WrapPanel Margin="0,7,0,0">
-                  <Button Content="Đọc Excel &amp; Mở ProWindow" Style="{StaticResource PrimaryBtn}" Command="{Binding InspectExcelCommand}" Margin="0,0,6,4"/>
+                  <Button Content="Đọc Excel &amp; Mở ProWindow" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding InspectExcelCommand}" Margin="0,0,6,4"/>
                   <Button Content="Mở lại ProWindow" Style="{StaticResource SecondaryBtn}" Command="{Binding OpenExcelProWindowCommand}" Margin="0,0,6,4"/>
-                  <Button Content="⬇ Xuất .xlsx sạch" Style="{StaticResource SecondaryBtn}" Command="{Binding ExportCleanExcelCommand}" Margin="0,0,6,4"/>
+                  <Button Content="⬇ Xuất .xlsx sạch" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding ExportCleanExcelCommand}" Margin="0,0,6,4"/>
                   <Button Content="Đẩy sang Profiler →" Style="{StaticResource SecondaryBtn}" Command="{Binding PushExcelToProfilerCommand}" Margin="0,0,0,4"/>
                 </WrapPanel>
               </StackPanel>
@@ -281,8 +282,8 @@
                   <Button Grid.Column="1" Content="Chọn DB..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseWorkspaceCommand}"/>
                 </Grid>
                 <WrapPanel Margin="0,7,0,0">
-                  <Button Content="Kiểm tra Schema (Read-Only)" Style="{StaticResource PrimaryBtn}" Command="{Binding RunSchemaAuditCommand}" Margin="0,0,6,4"/>
-                  <Button Content="Xuất Excel Đối chiếu" Style="{StaticResource SecondaryBtn}" Command="{Binding ExportSchemaReportCommand}" Margin="0,0,6,4"/>
+                  <Button Content="Kiểm tra Schema (Read-Only)" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding RunSchemaAuditCommand}" Margin="0,0,6,4"/>
+                  <Button Content="Xuất Excel Đối chiếu" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding ExportSchemaReportCommand}" Margin="0,0,6,4"/>
                   <Button Content="Zoom ServiceTerritory" Style="{StaticResource SecondaryBtn}" Command="{Binding ZoomServiceTerritoryCommand}" Margin="0,0,6,4"/>
                   <Button Content="Tiếp: Profiler →" Style="{StaticResource SecondaryBtn}" Command="{Binding GotoTabCommand}" CommandParameter="3" Margin="0,0,0,4"/>
                 </WrapPanel>
@@ -330,7 +331,7 @@
                   <Button Grid.Column="2" Content="Thư mục..." Style="{StaticResource SecondaryBtn}" Margin="4,0,0,0" Command="{Binding BrowseProfilerFolderCommand}"/>
                 </Grid>
                 <WrapPanel Margin="0,7,0,0">
-                  <Button Content="Quét kiểm định PMIS" Style="{StaticResource PrimaryBtn}" Command="{Binding RunProfilerCommand}" Margin="0,0,6,4"/>
+                  <Button Content="Quét kiểm định PMIS" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding RunProfilerCommand}" Margin="0,0,6,4"/>
                   <Button Content="📂 Mở Rejected_Rows.xlsx" Style="{StaticResource SecondaryBtn}" Command="{Binding OpenRejectedXlsxCommand}" Margin="0,0,6,4"/>
                   <Button Content="Tiếp: Mapping →" Style="{StaticResource SecondaryBtn}" Command="{Binding GotoTabCommand}" CommandParameter="4" Margin="0,0,0,4"/>
                 </WrapPanel>
@@ -427,11 +428,11 @@
             </Border>
 
             <WrapPanel Margin="0,0,0,6">
-              <Button Content="Gợi ý Mapping tự động" Style="{StaticResource PrimaryBtn}" Command="{Binding ProposeMappingCommand}" Margin="0,0,5,4"/>
+              <Button Content="Gợi ý Mapping tự động" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding ProposeMappingCommand}" Margin="0,0,5,4"/>
               <Button Content="✓ Duyệt nhanh ≥95%" Style="{StaticResource SecondaryBtn}" Command="{Binding QuickApproveCommand}" Margin="0,0,5,4"/>
               <Button Content="✓ Duyệt Sheet đang chọn" Style="{StaticResource SecondaryBtn}" Command="{Binding ApproveCurrentSheetCommand}" Margin="0,0,5,4"/>
-              <Button Content="🔒 Ký &amp; Xuất Contract.xlsx" Style="{StaticResource SecondaryBtn}" Command="{Binding SignExportContractCommand}" Margin="0,0,5,4"/>
-              <Button Content="Nạp &amp; Kiểm chứng Contract" Style="{StaticResource SecondaryBtn}" Command="{Binding LoadVerifyContractCommand}" Margin="0,0,0,4"/>
+              <Button Content="🔒 Ký &amp; Xuất Contract.xlsx" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding SignExportContractCommand}" Margin="0,0,5,4"/>
+              <Button Content="Nạp &amp; Kiểm chứng Contract" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding LoadVerifyContractCommand}" Margin="0,0,0,4"/>
             </WrapPanel>
 
             <DataGrid ItemsSource="{Binding SheetRoutings}" Style="{StaticResource CleanGrid}" IsReadOnly="False" MaxHeight="145" Margin="0,0,0,6">
@@ -556,7 +557,7 @@
                 </WrapPanel>
 
                 <WrapPanel Margin="0,8,0,0">
-                  <Button Content="Chạy DRY-RUN (Chỉ-đọc)" Style="{StaticResource PrimaryBtn}" Command="{Binding RunDryRunCommand}" Margin="0,0,5,4"/>
+                  <Button Content="Chạy DRY-RUN (Chỉ-đọc)" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding RunDryRunCommand}" Margin="0,0,5,4"/>
                   <Button Content="👁 Xem nháp Bản đồ" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding HasPreviewGdb}" Command="{Binding PreviewOnMapCommand}" Margin="0,0,5,4"/>
                   <Button Content="🗑 Xóa nháp" Style="{StaticResource SecondaryBtn}" Command="{Binding RemovePreviewCommand}" Margin="0,0,5,4"/>
                   <Button Content="🔒 COMMIT (Ghi UN)" Style="{StaticResource DangerBtn}" IsEnabled="{Binding CanCommit}" Command="{Binding RunCommitCommand}" Margin="0,0,5,4"/>
@@ -582,7 +583,7 @@
                   <CheckBox Content="Connected Trace" IsChecked="{Binding RunTraceCheck}" Margin="0,0,0,4" FontSize="11.5"/>
                 </WrapPanel>
                 <WrapPanel Margin="0,6,0,0">
-                  <Button Content="Chạy Validate &amp; Trace" Style="{StaticResource PrimaryBtn}" Command="{Binding RunVerifierCommand}" Margin="0,0,6,4"/>
+                  <Button Content="Chạy Validate &amp; Trace" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding RunVerifierCommand}" Margin="0,0,6,4"/>
                   <Button Content="Mở Báo cáo HTML" Style="{StaticResource SecondaryBtn}" Command="{Binding OpenReportHtmlCommand}" Margin="0,0,6,4"/>
                   <Button Content="Mở Báo cáo Excel" Style="{StaticResource SecondaryBtn}" Command="{Binding OpenReportXlsxCommand}" Margin="0,0,6,4"/>
                   <Button Content="📂 Thư mục" Style="{StaticResource SecondaryBtn}" Command="{Binding OpenReportFolderCommand}" Margin="0,0,0,4"/>

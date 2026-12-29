@@ -102,7 +102,7 @@ def discover_sql_files(
                 seen.add(rp)
                 all_found.append(p)
         elif p.is_dir():
-            for sql_f in sorted(p.glob("*.sql")):
+            for sql_f in sorted(p.rglob("*.sql")):
                 rp = sql_f.resolve()
                 if rp not in seen:
                     seen.add(rp)

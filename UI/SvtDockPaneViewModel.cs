@@ -2,13 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using ArcGIS.Desktop.Catalog;
 using ArcGIS.Desktop.Core;
 using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Contracts;
@@ -28,12 +31,14 @@ namespace SVT_UN.UI
         private int _consoleTabIndex;
         private bool _isConsoleExpanded = true;
         private bool _isRunning;
+        private int _pythonBusy;
         private double _progressPct;
         private string _progressText = "";
         private string _logFilter = "ALL";
         private string _logSearchText = "";
 
         private string _sqlInputPath = @"c:\GIS\TrungThe\insert_tuyen_471.sql";
+        private bool _sqlExcludeMerged = true;
         private string _excelInputPath = @"c:\GIS\Data\SPC\Raw\5_6111466534943598770.xlsx";
         private string _targetWorkspacePath = @"c:\GIS\un_pilot\EUNDemo_uno.sde";
         private string _profilerInputPath = @"c:\GIS\Data\SPC\Raw\5_6111466534943598770.xlsx";
@@ -77,6 +82,7 @@ namespace SVT_UN.UI
         private JsonElement? _lastServiceTerritoryBounds;
         private JsonElement? _lastProfileJson;
         private double[] _serviceTerritoryBoundsArr;
+        private List<object> _loadedDomainMappings = new List<object>();
 
         private bool _gate1SchemaReady;
         private bool _gate2ContractSigned;
@@ -98,7 +104,7 @@ namespace SVT_UN.UI
             InitLookupLists();
             InitMessageSpecs();
             InitCommands();
-            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.0 đã khởi tạo (Zero-Leak 2 tầng, Anti-Stacking, Auto-Terminals, Preview GDB & Session Persistence).");
+            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.1 đã khởi tạo (Live SDE Fast-Audit, Locale-Safe, Multi-Batch, Zero-Leak 2 tầng & Session Persistence).");
         }
 
         public static void Show(int tabIndex)
@@ -141,7 +147,21 @@ namespace SVT_UN.UI
         public string ConsoleToggleGlyph => _isConsoleExpanded ? "▾ Thu gọn" : "▴ Mở Console";
         public string ConsoleHeaderTitle => $"Nhật ký & Quy chuẩn ({AllLogs.Count})";
 
-        public bool IsRunning { get => _isRunning; set { if (_isRunning != value) { _isRunning = value; NotifyPropertyChanged(); } } }
+        public bool IsRunning
+        {
+            get => _isRunning;
+            set
+            {
+                if (_isRunning != value)
+                {
+                    _isRunning = value;
+                    NotifyPropertyChanged();
+                    NotifyPropertyChanged(nameof(IsNotRunning));
+                    NotifyPropertyChanged(nameof(CanCommit));
+                }
+            }
+        }
+        public bool IsNotRunning => !_isRunning;
         public double ProgressPct { get => _progressPct; set { if (Math.Abs(_progressPct - value) > 0.01) { _progressPct = value; NotifyPropertyChanged(); } } }
         public string ProgressText { get => _progressText; set { _progressText = value; NotifyPropertyChanged(); } }
 
@@ -151,6 +171,7 @@ namespace SVT_UN.UI
         public string ModeBadgeFg => CanCommit ? "#166534" : "#92400E";
 
         public string SqlInputPath { get => _sqlInputPath; set { _sqlInputPath = value; NotifyPropertyChanged(); SaveSession(); } }
+        public bool SqlExcludeMerged { get => _sqlExcludeMerged; set { if (_sqlExcludeMerged != value) { _sqlExcludeMerged = value; NotifyPropertyChanged(); SaveSession(); } } }
         public string ExcelInputPath { get => _excelInputPath; set { _excelInputPath = value; NotifyPropertyChanged(); SaveSession(); } }
         public string TargetWorkspacePath { get => _targetWorkspacePath; set { _targetWorkspacePath = value; NotifyPropertyChanged(); NotifyPropertyChanged(nameof(HeaderSubtitle)); SaveSession(); } }
         public string ProfilerInputPath { get => _profilerInputPath; set { _profilerInputPath = value; NotifyPropertyChanged(); SaveSession(); } }
@@ -223,7 +244,7 @@ namespace SVT_UN.UI
         public string ContractBadgeBg => _gate2ContractSigned ? "#DCFCE7" : "#FEF3C7";
         public string ContractBadgeFg => _gate2ContractSigned ? "#166534" : "#92400E";
 
-        public bool CanCommit => _gate1SchemaReady && _gate2ContractSigned && _gate3DryRunPassed;
+        public bool CanCommit => !_isRunning && _gate1SchemaReady && _gate2ContractSigned && _gate3DryRunPassed;
         public string Gate1Text => _gate1SchemaReady ? "☑ Chốt 1 · Schema UN sẵn sàng (Subtype/Domain/Tiers PASS)" : "☐ Chốt 1 · Schema UN chưa đạt (ERR-SCHEMA-01 đang khóa COMMIT)";
         public string Gate1Color => _gate1SchemaReady ? "#166534" : "#991B1B";
         public string Gate2Text => _gate2ContractSigned ? $"☑ Chốt 2 · Contract đã ký duyệt (#{_contractHash})" : "☐ Chốt 2 · Contract chưa ký duyệt hoặc đã bị sửa đổi";
@@ -346,6 +367,7 @@ namespace SVT_UN.UI
         {
             var s = SessionStore.Load();
             if (!string.IsNullOrEmpty(s.SqlInputPath)) _sqlInputPath = s.SqlInputPath;
+            _sqlExcludeMerged = s.SqlExcludeMerged;
             if (!string.IsNullOrEmpty(s.ExcelInputPath)) _excelInputPath = s.ExcelInputPath;
             if (!string.IsNullOrEmpty(s.TargetWorkspacePath)) _targetWorkspacePath = s.TargetWorkspacePath;
             if (!string.IsNullOrEmpty(s.ProfilerInputPath)) _profilerInputPath = s.ProfilerInputPath;
@@ -363,6 +385,7 @@ namespace SVT_UN.UI
             SessionStore.Save(new SvtSessionState
             {
                 SqlInputPath = _sqlInputPath,
+                SqlExcludeMerged = _sqlExcludeMerged,
                 ExcelInputPath = _excelInputPath,
                 TargetWorkspacePath = _targetWorkspacePath,
                 ProfilerInputPath = _profilerInputPath,
@@ -540,25 +563,23 @@ namespace SVT_UN.UI
 
         private void BrowseWorkspace()
         {
-            var res = MessageBox.Show(
-                "Chọn YES để mở file .sde, hoặc NO để chọn thư mục .geodatabase / .gdb.",
-                "Chọn Workspace Utility Network",
-                MessageBoxButton.YesNoCancel,
-                MessageBoxImage.Question);
-            if (res == MessageBoxResult.Yes)
+            var dlg = new OpenItemDialog
             {
-                var f = PickFile("SDE Connection (*.sde)|*.sde|Mobile GDB (*.geodatabase)|*.geodatabase");
-                if (f != null) TargetWorkspacePath = f;
-            }
-            else if (res == MessageBoxResult.No)
-            {
-                var d = PickFolder("Chọn thư mục .gdb / .geodatabase");
-                if (d != null) TargetWorkspacePath = d;
-            }
+                Title = "Chọn Workspace Utility Network (.sde / .geodatabase / .gdb)",
+                MultiSelect = false,
+                Filter = ItemFilters.Geodatabases,
+            };
+            if (dlg.ShowDialog() == true && dlg.Items?.FirstOrDefault() is Item item && !string.IsNullOrEmpty(item.Path))
+                TargetWorkspacePath = item.Path;
         }
 
         private async Task<PythonResultEnvelope> CallPythonAsync(string command, object argsObj)
         {
+            if (Interlocked.CompareExchange(ref _pythonBusy, 1, 0) != 0)
+            {
+                AddLog("WARN", "WARN-DOM-03", command, "Đang có tác vụ Python chạy — vui lòng chờ hoặc nhấn 'Hủy an toàn'.");
+                return new PythonResultEnvelope { Success = false, ErrorCode = "BUSY", ErrorMessage = "Đang có tác vụ khác chạy." };
+            }
             OnUi(() => { IsRunning = true; ProgressPct = 5; ProgressText = $"Đang gọi {command}..."; });
             try
             {
@@ -582,6 +603,7 @@ namespace SVT_UN.UI
             }
             finally
             {
+                Interlocked.Exchange(ref _pythonBusy, 0);
                 OnUi(() => { IsRunning = false; ProgressPct = 0; ProgressText = ""; });
             }
         }
@@ -658,12 +680,17 @@ namespace SVT_UN.UI
             return ds;
         }
 
+        private string[] GetSqlExcludePatterns() =>
+            SqlExcludeMerged ? new[] { "*_all_*.sql" } : Array.Empty<string>();
+
         private async Task RunInspectSqlAsync(bool openWindow)
         {
             if (string.IsNullOrWhiteSpace(SqlInputPath)) return;
-            var res = await CallPythonAsync("sql-inspect", new { inputs = new[] { SqlInputPath }, max_preview_rows = 5000 });
+            var excl = GetSqlExcludePatterns();
+            var res = await CallPythonAsync("sql-inspect", new { inputs = new[] { SqlInputPath }, max_preview_rows = 5000, exclude_patterns = excl });
             if (!res.Success) return;
             _sqlDataset = ParseViewerDataset(res.Data, "SQL", SqlInputPath);
+            _sqlDataset.ExcludePatterns = excl.ToList();
             SqlTables.Clear();
             foreach (var t in _sqlDataset.Tables) SqlTables.Add(t);
             var sum = res.Data.GetProperty("summary");
@@ -711,7 +738,7 @@ namespace SVT_UN.UI
         {
             var dlg = new SaveFileDialog { Filter = "Excel (*.xlsx)|*.xlsx", FileName = "SVT_SQL_Export.xlsx" };
             if (dlg.ShowDialog() != true) return;
-            var res = await CallPythonAsync("sql-export-xlsx", new { inputs = new[] { SqlInputPath }, output_xlsx = dlg.FileName });
+            var res = await CallPythonAsync("sql-export-xlsx", new { inputs = new[] { SqlInputPath }, output_xlsx = dlg.FileName, exclude_patterns = GetSqlExcludePatterns() });
             if (res.Success) OpenPathSafe(dlg.FileName);
         }
 
@@ -858,6 +885,12 @@ namespace SVT_UN.UI
             _selectedMappingSheetFilter = AllSheetsToken;
             NotifyPropertyChanged(nameof(SelectedMappingSheetFilter));
             RefreshFilteredMappings();
+            _loadedDomainMappings = new List<object>();
+            if (c.TryGetProperty("domain_mappings", out var dms) && dms.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var dm in dms.EnumerateArray())
+                    _loadedDomainMappings.Add(JsonSerializer.Deserialize<object>(dm.GetRawText()));
+            }
             _contractHash = GetStr(c, "contract_hash", "");
             _gate2ContractSigned = c.TryGetProperty("contract_signed", out var cs) && cs.GetBoolean();
             NotifyGates();
@@ -880,7 +913,7 @@ namespace SVT_UN.UI
             target_workspace = TargetWorkspacePath,
             sheet_routing = SheetRoutings.Select(r => new { source_sheet = r.SourceSheet, target_un_class = r.TargetClass, coord_strategy = r.CoordStrategy, asset_group = r.AssetGroup, asset_type = r.AssetType, terminal_config = r.TerminalConfig, enabled = r.Enabled }).ToList(),
             field_mappings = FieldMappings.Select(f => new { source_sheet = f.SourceSheet, source_column = f.SourceCol, target_un_field = f.TargetCol, transform_or_domain = f.RuleOrDomain, confidence_pct = f.ConfidencePct, approved = f.IsApproved }).ToList(),
-            domain_mappings = new List<object>(),
+            domain_mappings = _loadedDomainMappings ?? new List<object>(),
         };
 
         private async Task RunSignAndExportContractAsync()
@@ -912,6 +945,14 @@ namespace SVT_UN.UI
         #endregion
 
         #region Loader, Preview & Verifier
+        private static double ParseDoubleInvariant(string text, double fallback)
+        {
+            var norm = (text ?? "").Trim().Replace(',', '.');
+            if (double.TryParse(norm, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v > 0)
+                return v;
+            return fallback;
+        }
+
         private async Task RunUnLoadAsync(string mode)
         {
             if (string.IsNullOrWhiteSpace(ContractPath) || !File.Exists(ContractPath))
@@ -925,8 +966,8 @@ namespace SVT_UN.UI
                 if (confirm != MessageBoxResult.Yes) return;
             }
 
-            double.TryParse(SnapToleranceText, out double snapTol); if (snapTol <= 0) snapTol = 0.50;
-            double.TryParse(OffsetRadiusText, out double offsetRad); if (offsetRad <= 0) offsetRad = 0.85;
+            double snapTol = ParseDoubleInvariant(SnapToleranceText, 0.50);
+            double offsetRad = ParseDoubleInvariant(OffsetRadiusText, 0.85);
             _activeLoaderStep = 1; NotifySteps();
 
             var res = await CallPythonAsync("un-load", new

@@ -116,11 +116,13 @@ namespace SVT_UN.Services
 
                 var envelope = new PythonResultEnvelope();
                 var stderrBuf = new StringBuilder();
+                Process currentProc = null;
 
                 try
                 {
                     using (var proc = new Process { StartInfo = psi })
                     {
+                        currentProc = proc;
                         lock (_lock)
                         {
                             _activeCancelFile = cancelFile;
@@ -229,8 +231,11 @@ namespace SVT_UN.Services
                 {
                     lock (_lock)
                     {
-                        _activeCancelFile = null;
-                        _activeProcess = null;
+                        if (currentProc != null && ReferenceEquals(_activeProcess, currentProc))
+                        {
+                            _activeCancelFile = null;
+                            _activeProcess = null;
+                        }
                     }
                     try { if (File.Exists(argsFile)) File.Delete(argsFile); } catch { }
                     try { if (File.Exists(cancelFile)) File.Delete(cancelFile); } catch { }

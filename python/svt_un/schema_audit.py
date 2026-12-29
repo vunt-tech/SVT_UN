@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,15 @@ def _is_system_domain(domain_name: str) -> bool:
     return any(tok.lower() in domain_name.lower() for tok in SYSTEM_DOMAIN_TOKENS)
 
 
+def _extract_un_numeric_id(domains_map: dict[str, Any]) -> str | None:
+    """Extract numeric Utility Network ID (e.g. '406') from '<UnName>_<id>_AssociationStatus' domain in O(1)."""
+    for dname in domains_map:
+        m = re.search(r"_(\d+)_AssociationStatus$", str(dname), re.I)
+        if m:
+            return m.group(1)
+    return None
+
+
 def _make_check(item: str, actual: str, status: str) -> dict[str, str]:
     if status == "PASS":
         bg, fg = "#DCFCE7", "#166534"
@@ -96,8 +106,20 @@ def _extent_to_wgs84_bounds(arcpy_mod: Any, fc_path: str) -> dict[str, Any] | No
     }
 
 
-def _detect_un_dataset(arcpy_mod: Any, workspace_path: str) -> tuple[str | None, str | None, str | None]:
-    """Return (feature_dataset_path, un_dataset_path, service_territory_path)."""
+def _fast_row_count(arcpy_mod: Any, dataset_path: str) -> int:
+    """Fast row count over remote SDE (avoids slow ~2.7s GetCount GP overhead)."""
+    try:
+        with arcpy_mod.da.SearchCursor(dataset_path, ["OID@"]) as cur:
+            return sum(1 for _ in cur)
+    except Exception:
+        return int(arcpy_mod.management.GetCount(dataset_path)[0])
+
+
+def _detect_un_dataset(arcpy_mod: Any, workspace_path: str) -> tuple[str | None, str | None, str | None, list[str], Any]:
+    """Return (feature_dataset_path, un_dataset_path, service_territory_path, dataset_fcs, ds_spatial_ref).
+
+    Uses arcpy.Describe(ds_path).children instead of slow recursive arcpy.da.Describe on remote SDE.
+    """
     old_ws = arcpy_mod.env.workspace
     try:
         arcpy_mod.env.workspace = workspace_path
@@ -106,31 +128,47 @@ def _detect_un_dataset(arcpy_mod: Any, workspace_path: str) -> tuple[str | None,
             ds_path = os.path.join(workspace_path, ds)
             un_path = None
             st_path = None
+            ds_fcs: list[str] = []
+            ds_sr = None
             try:
-                da_desc = arcpy_mod.da.Describe(ds_path)
-                for ch in da_desc.get("children", []) or []:
-                    dtype = str(ch.get("dataType", ""))
-                    cname = str(ch.get("name", ""))
-                    cpath = ch.get("catalogPath") or os.path.join(ds_path, cname)
+                d_fast = arcpy_mod.Describe(ds_path)
+                ds_sr = getattr(d_fast, "spatialReference", None)
+                for ch in getattr(d_fast, "children", None) or []:
+                    dtype = str(getattr(ch, "dataType", ""))
+                    cname = str(getattr(ch, "name", ""))
+                    cpath = getattr(ch, "catalogPath", None) or os.path.join(ds_path, cname)
                     if dtype == "UtilityNetwork":
                         un_path = cpath
-                    elif _short_name(cname).lower() == "serviceterritory":
-                        st_path = cpath
+                    elif dtype == "FeatureClass":
+                        ds_fcs.append(cname)
+                        if _short_name(cname).lower() == "serviceterritory":
+                            st_path = cpath
             except Exception:
                 pass
-            if not un_path:
-                for cand in arcpy_mod.ListDatasets(wild_card="*", feature_type="") or []:
-                    if "utilitynetwork" in cand.lower():
-                        un_path = os.path.join(workspace_path, cand)
-            if not st_path:
+            if not ds_fcs:
                 arcpy_mod.env.workspace = ds_path
-                for fc in arcpy_mod.ListFeatureClasses() or []:
+                ds_fcs = sorted(arcpy_mod.ListFeatureClasses() or [])
+            else:
+                ds_fcs = sorted(ds_fcs)
+            if not st_path:
+                for fc in ds_fcs:
                     if _short_name(fc).lower() == "serviceterritory":
                         st_path = os.path.join(ds_path, fc)
                         break
+            if not un_path:
+                arcpy_mod.env.workspace = ds_path
+                for cand in arcpy_mod.ListDatasets(wild_card="*", feature_type="UtilityNetwork") or []:
+                    un_path = os.path.join(ds_path, cand)
+                    break
+            if not un_path:
+                arcpy_mod.env.workspace = workspace_path
+                for cand in arcpy_mod.ListDatasets(wild_card="*", feature_type="") or []:
+                    if "utilitynetwork" in cand.lower():
+                        un_path = os.path.join(workspace_path, cand)
+                        break
             if un_path or st_path:
-                return ds_path, un_path, st_path
-        return None, None, None
+                return ds_path, un_path, st_path, ds_fcs, ds_sr
+        return None, None, None, [], None
     finally:
         arcpy_mod.env.workspace = old_ws
 
@@ -145,7 +183,7 @@ def audit_un_schema(workspace_path: str) -> dict[str, Any]:
 
     ws_desc = arcpy.Describe(workspace_path)
     ws_type = getattr(ws_desc, "workspaceType", "Unknown")
-    ds_path, un_path, st_path = _detect_un_dataset(arcpy, workspace_path)
+    ds_path, un_path, st_path, ds_fcs, ds_sr = _detect_un_dataset(arcpy, workspace_path)
 
     if not ds_path:
         emit_log("ERROR", "ERR-SCHEMA-01", "Schema", f"Không tìm thấy Feature Dataset Utility Network trong {workspace_path}.")
@@ -159,8 +197,7 @@ def audit_un_schema(workspace_path: str) -> dict[str, Any]:
             "service_territory_bounds": None,
         }
 
-    ds_desc = arcpy.Describe(ds_path)
-    sr = ds_desc.spatialReference
+    sr = ds_sr if ds_sr is not None else arcpy.Describe(ds_path).spatialReference
     sr_name = getattr(sr, "name", "Unknown")
     sr_wkid = int(getattr(sr, "factoryCode", 0) or 0)
 
@@ -189,6 +226,8 @@ def audit_un_schema(workspace_path: str) -> dict[str, Any]:
         if not _is_system_domain(dname):
             evn_domains.append(dname)
 
+    un_numeric_id = _extract_un_numeric_id(domains_map)
+
     emit_progress(50, "Schema Audit", "Đang đọc các lớp UN, Fields, Subtypes và Counts...")
     old_ws = arcpy.env.workspace
     classes_info: dict[str, dict[str, Any]] = {}
@@ -199,7 +238,7 @@ def audit_un_schema(workspace_path: str) -> dict[str, Any]:
     split_policy_warnings: list[str] = []
     try:
         arcpy.env.workspace = ds_path
-        fcs = sorted(arcpy.ListFeatureClasses() or [])
+        fcs = ds_fcs if ds_fcs else sorted(arcpy.ListFeatureClasses() or [])
         for fc in fcs:
             short = _short_name(fc)
             fc_path = os.path.join(ds_path, fc)
@@ -211,10 +250,10 @@ def audit_un_schema(workspace_path: str) -> dict[str, Any]:
             has_z = has_z or fc_has_z
             has_m = has_m or fc_has_m
             is_versioned = is_versioned or bool(d_fc.get("isVersioned", False))
-            cnt = int(arcpy.management.GetCount(fc_path)[0])
+            cnt = _fast_row_count(arcpy, fc_path)
 
             fields_list: list[dict[str, Any]] = []
-            for f in arcpy.ListFields(fc_path):
+            for f in d_fc.get("fields", []) or []:
                 if f.required or f.type in ("Geometry", "OID", "Blob", "Raster"):
                     continue
                 fields_list.append(
@@ -228,7 +267,7 @@ def audit_un_schema(workspace_path: str) -> dict[str, Any]:
                     }
                 )
 
-            subtypes_raw = arcpy.da.ListSubtypes(fc_path) or {}
+            subtypes_raw = (arcpy.da.ListSubtypes(fc_path) or {}) if d_fc.get("subtypeFieldName") else {}
             subtypes_out: dict[str, dict[str, Any]] = {}
             for st_code, st_info in subtypes_raw.items():
                 st_name = str(st_info.get("Name", ""))
@@ -274,16 +313,17 @@ def audit_un_schema(workspace_path: str) -> dict[str, Any]:
             if tshort not in NON_SPATIAL_UN_TABLES:
                 continue
             tpath = os.path.join(workspace_path, tbl)
-            tcnt = int(arcpy.management.GetCount(tpath)[0])
+            d_tbl = arcpy.da.Describe(tpath)
+            tcnt = _fast_row_count(arcpy, tpath)
             tfields: list[dict[str, Any]] = []
-            for f in arcpy.ListFields(tpath):
+            for f in d_tbl.get("fields", []) or []:
                 if f.required or f.type in ("Geometry", "OID", "Blob", "Raster"):
                     continue
                 tfields.append({
                     "name": f.name, "alias": f.aliasName or f.name, "type": f.type,
                     "length": int(f.length or 0), "nullable": bool(f.isNullable), "domain": f.domain or "",
                 })
-            tsub_raw = arcpy.da.ListSubtypes(tpath) or {}
+            tsub_raw = (arcpy.da.ListSubtypes(tpath) or {}) if d_tbl.get("subtypeFieldName") else {}
             tsubs = {str(sc): {"code": int(sc), "name": str(si.get("Name", ""))} for sc, si in tsub_raw.items()}
             tmeta = {
                 "full_name": tbl, "catalog_path": tpath, "is_spatial": False,
@@ -363,7 +403,29 @@ def audit_un_schema(workspace_path: str) -> dict[str, Any]:
                     "covered_ag_at": [list(x) for x in sorted(covered)],
                 }
         except Exception as exc:
-            emit_log("WARN", "WARN-DOM-03", "Schema", f"Không xuất được Network Rules read-only: {exc}")
+            err_txt = str(exc)
+            if "002144" in err_txt:
+                emit_log(
+                    "INFO",
+                    "INF-INIT-00",
+                    "Schema",
+                    "ExportRules yêu cầu đăng nhập tài khoản Portal UN Owner (ERROR 002144) — chuyển sang đếm trực tiếp bảng UN Rules (chỉ-đọc).",
+                )
+                if un_numeric_id:
+                    ds_base = os.path.basename(ds_path)
+                    pref = ds_base.split(".", 1)[0] + "." if "." in ds_base else ""
+                    for pfx in (pref, ""):
+                        cand = os.path.join(workspace_path, f"{pfx}UN_{un_numeric_id}_Rules")
+                        try:
+                            if arcpy.Exists(cand):
+                                rcnt = _fast_row_count(arcpy, cand)
+                                rules_summary["total_rules"] = rcnt
+                                rules_summary["note"] = "Counted read-only from UN_<id>_Rules (ExportRules requires Portal UN Owner)"
+                                break
+                        except Exception:
+                            continue
+            else:
+                emit_log("WARN", "WARN-DOM-03", "Schema", f"Không xuất được Network Rules read-only: {err_txt}")
         finally:
             try:
                 if os.path.exists(tmp_csv):
@@ -495,6 +557,7 @@ def audit_un_schema(workspace_path: str) -> dict[str, Any]:
             "domain_networks": dn_out,
             "terminal_configs": terminal_configs_out,
             "rules_summary": rules_summary,
+            "un_numeric_id": un_numeric_id,
         },
     }
 

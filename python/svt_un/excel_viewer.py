@@ -725,50 +725,72 @@ def export_clean_excel(
     output_xlsx: str | Path,
     sheet_names: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Export normalized .xlsx with header row moved to Row 1, clean dates/NFC strings, and EVN-ICT footers stripped."""
-    emit_progress(10, "Excel Clean", f"Đang chuẩn hóa {Path(input_path).name}...")
+    """Export normalized .xlsx with header row moved to Row 1, clean dates/NFC strings, and EVN-ICT footers stripped.
+
+    Accepts either a single .xls/.xlsx file or a folder containing Excel files.
+    """
+    files = discover_excel_files([input_path])
+    if not files:
+        raise FileNotFoundError(f"Không tìm thấy file .xls/.xlsx hợp lệ tại: {input_path}")
+
+    emit_progress(10, "Excel Clean", f"Đang chuẩn hóa {len(files)} file ({Path(input_path).name})...")
     wb = openpyxl.Workbook()
     first = True
     fill = PatternFill("solid", fgColor="166534")
     font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
     exported = 0
     total_rows = 0
+    used_titles: set[str] = set()
 
-    def _write_sheet(ledger: dict[str, Any], row_iter: Iterator[tuple[int, list[str]]]):
-        nonlocal first, exported, total_rows
-        sname = ledger["sheet_name"]
-        if sheet_names and sname not in sheet_names:
-            for _ in row_iter:
-                pass
-            return
-        headers = ledger["headers"]
-        if not headers:
-            for _ in row_iter:
-                pass
-            return
-        ws = wb.active if first else wb.create_sheet()
-        first = False
-        ws.title = re.sub(r"[\[\]:*?/\\]+", "_", sname)[:31] or f"Sheet_{exported + 1}"
-        ws.append(headers)
-        for ci in range(1, len(headers) + 1):
-            c = ws.cell(row=1, column=ci)
-            c.fill = fill
-            c.font = font
-        ws.freeze_panes = "B2"
-        cnt = 0
-        for _, rvals in row_iter:
-            ws.append(rvals)
-            cnt += 1
-        for ci in range(1, min(len(headers) + 1, 40)):
-            ws.column_dimensions[get_column_letter(ci)].width = min(36, max(12, len(headers[ci - 1]) + 4))
-        exported += 1
-        total_rows += cnt
+    def _unique_title(raw_title: str) -> str:
+        base = re.sub(r"[\[\]:*?/\\]+", "_", raw_title).strip() or f"Sheet_{exported + 1}"
+        cand = base[:31]
+        idx = 2
+        while cand.lower() in used_titles:
+            suf = f"_{idx}"
+            cand = f"{base[:31 - len(suf)]}{suf}"
+            idx += 1
+        used_titles.add(cand.lower())
+        return cand
 
-    read_sheet_stream_with_ledger(input_path, on_sheet_callback=_write_sheet)
+    for idx_f, src_file in enumerate(files):
+        def _write_sheet(ledger: dict[str, Any], row_iter: Iterator[tuple[int, list[str]]], _multi: bool = len(files) > 1, _fname: str = src_file.stem):
+            nonlocal first, exported, total_rows
+            sname = ledger["sheet_name"]
+            if sheet_names and sname not in sheet_names:
+                for _ in row_iter:
+                    pass
+                return
+            headers = ledger["headers"]
+            if not headers:
+                for _ in row_iter:
+                    pass
+                return
+            ws = wb.active if first else wb.create_sheet()
+            first = False
+            title_src = f"{_fname[:12]}_{sname}" if _multi else sname
+            ws.title = _unique_title(title_src)
+            ws.append(headers)
+            for ci in range(1, len(headers) + 1):
+                c = ws.cell(row=1, column=ci)
+                c.fill = fill
+                c.font = font
+            ws.freeze_panes = "B2"
+            cnt = 0
+            for _, rvals in row_iter:
+                ws.append(rvals)
+                cnt += 1
+            for ci in range(1, min(len(headers) + 1, 40)):
+                ws.column_dimensions[get_column_letter(ci)].width = min(36, max(12, len(headers[ci - 1]) + 4))
+            exported += 1
+            total_rows += cnt
+
+        read_sheet_stream_with_ledger(src_file, on_sheet_callback=_write_sheet)
+        emit_progress(15 + int(80 * (idx_f + 1) / len(files)), "Excel Clean", f"Đã xử lý {idx_f + 1}/{len(files)}: {src_file.name}")
 
     out_path = Path(output_xlsx)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_path)
     emit_progress(100, "Excel Clean", "Xuất .xlsx sạch hoàn tất.")
-    emit_log("PASS", "PASS-LOAD-01", "Excel", f"Đã xuất {exported} sheet ({total_rows:,} dòng sạch): {out_path}")
-    return {"output_xlsx": str(out_path), "sheet_count": exported, "total_rows": total_rows}
+    emit_log("PASS", "PASS-LOAD-01", "Excel", f"Đã xuất {len(files)} file → {exported} sheet ({total_rows:,} dòng sạch): {out_path}")
+    return {"output_xlsx": str(out_path), "file_count": len(files), "sheet_count": exported, "total_rows": total_rows}

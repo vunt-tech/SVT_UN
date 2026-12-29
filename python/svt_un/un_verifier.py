@@ -305,7 +305,9 @@ def verify_un_load(
         except Exception as exc:
             trace_status = f"WARN: {str(exc)[:120]}"
 
-    passed = equation_ok and len([d for d in dirty_areas if d["status"] == "ERROR"]) == 0
+    topo_failed = topology_status.startswith("WARN") or topology_status.startswith("ERROR")
+    trace_failed = trace_status.startswith("WARN") or trace_status.startswith("ERROR")
+    passed = equation_ok and len([d for d in dirty_areas if d["status"] == "ERROR"]) == 0 and (not topo_failed) and (not trace_failed)
     report_data = {
         "batch_id": bid,
         "workspace": workspace,
