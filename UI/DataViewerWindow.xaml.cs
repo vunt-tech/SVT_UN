@@ -1,0 +1,366 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Data;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using ArcGIS.Desktop.Framework;
+using ArcGIS.Desktop.Framework.Controls;
+using Microsoft.Win32;
+using SVT_UN.Models;
+using SVT_UN.Services;
+
+namespace SVT_UN.UI
+{
+    public partial class DataViewerWindow : ProWindow
+    {
+        private ViewerDataset _dataset;
+        private ViewerTableSummary _currentTable;
+        private DataTable _dataTable;
+        private bool _sidebarOpen = true;
+        private double _lastSidebarWidth = 248;
+        private readonly Dictionary<string, DataGridColumn> _columnMap = new Dictionary<string, DataGridColumn>();
+        private readonly ObservableCollection<ColumnToggleItem> _colToggles = new ObservableCollection<ColumnToggleItem>();
+        private readonly Action<List<string>> _pushToProfilerAction;
+        private readonly Func<Task<ViewerDataset>> _refreshAction;
+        private readonly Action<LogEntry> _logCallback;
+
+        public DataViewerWindow(
+            ViewerDataset dataset,
+            Action<List<string>> pushToProfilerAction = null,
+            Func<Task<ViewerDataset>> refreshAction = null,
+            Action<LogEntry> logCallback = null)
+        {
+            InitializeComponent();
+            _pushToProfilerAction = pushToProfilerAction;
+            _refreshAction = refreshAction;
+            _logCallback = logCallback;
+            ColPickerList.ItemsSource = _colToggles;
+
+            if (FrameworkApplication.Current?.MainWindow != null)
+                Owner = FrameworkApplication.Current.MainWindow;
+
+            ApplyDataset(dataset);
+        }
+
+        public void ApplyDataset(ViewerDataset dataset)
+        {
+            _dataset = dataset ?? new ViewerDataset();
+            Title = $"SVT_UN · Trình xem {_dataset.SourceType} ({_dataset.SourceSummary})";
+            TxtSourceBadge.Text = _dataset.SourceType ?? "DATA";
+            TxtVerifyBadge.Text = string.IsNullOrEmpty(_dataset.VerificationBadge)
+                ? "100% chỉ-đọc · Bấm 'Tải về Excel (.xlsx)' để xuất file."
+                : _dataset.VerificationBadge;
+            BtnPushProfiler.Visibility = _dataset.SourceType == "EXCEL" ? Visibility.Visible : Visibility.Collapsed;
+
+            TableList.ItemsSource = _dataset.Tables;
+            if (_dataset.Tables.Count > 0)
+            {
+                TableList.SelectedIndex = 0;
+            }
+            else
+            {
+                GridData.ItemsSource = null;
+                TxtEmpty.Visibility = Visibility.Visible;
+                TxtStatusLeft.Text = "Không có dữ liệu hiển thị.";
+            }
+        }
+
+        private void OnTableSelected(object sender, SelectionChangedEventArgs e)
+        {
+            _currentTable = TableList.SelectedItem as ViewerTableSummary;
+            BindCurrentTable();
+        }
+
+        private void BindCurrentTable()
+        {
+            GridData.Columns.Clear();
+            _columnMap.Clear();
+            _colToggles.Clear();
+
+            if (_currentTable == null)
+            {
+                GridData.ItemsSource = null;
+                TxtEmpty.Visibility = Visibility.Visible;
+                return;
+            }
+            TxtEmpty.Visibility = Visibility.Collapsed;
+
+            // Build DataTable for instant virtualized display & search filtering
+            var dt = new DataTable();
+            dt.Columns.Add("_RowNo", typeof(int));
+            dt.Columns.Add("_RecordId", typeof(string));
+            dt.Columns.Add("_RowIdx", typeof(int));
+
+            var safeNames = new Dictionary<string, string>();
+            int colIdx = 0;
+            foreach (var col in _currentTable.Columns)
+            {
+                var colKey = $"C{colIdx++}";
+                safeNames[col] = colKey;
+                dt.Columns.Add(colKey, typeof(string));
+            }
+
+            dt.BeginLoadData();
+            for (int i = 0; i < _currentTable.Rows.Count; i++)
+            {
+                var r = _currentTable.Rows[i];
+                var dr = dt.NewRow();
+                dr["_RowNo"] = r.RowNo;
+                dr["_RecordId"] = r.RecordId ?? "";
+                dr["_RowIdx"] = i;
+                foreach (var kv in safeNames)
+                {
+                    dr[kv.Value] = r.Values.TryGetValue(kv.Key, out var val) ? (val ?? "") : "";
+                }
+                dt.Rows.Add(dr);
+            }
+            dt.EndLoadData();
+            _dataTable = dt;
+
+            // Fixed pinned columns (# + ID / PMIS_ID)
+            var cNum = new DataGridTextColumn
+            {
+                Header = "#",
+                Binding = new Binding("[_RowNo]"),
+                Width = new DataGridLength(54),
+            };
+            var cId = new DataGridTextColumn
+            {
+                Header = "ID / PMIS_ID",
+                Binding = new Binding("[_RecordId]"),
+                Width = new DataGridLength(138),
+            };
+            GridData.Columns.Add(cNum);
+            GridData.Columns.Add(cId);
+
+            // Zoom button column
+            var zoomCol = new DataGridTemplateColumn { Header = "Bản đồ", Width = new DataGridLength(72) };
+            var factory = new FrameworkElementFactory(typeof(Button));
+            factory.SetValue(Button.ContentProperty, "Zoom →");
+            factory.SetValue(Button.PaddingProperty, new Thickness(6, 1, 6, 1));
+            factory.SetValue(Button.FontSizeProperty, 10.5);
+            factory.SetValue(Button.ForegroundProperty, new SolidColorBrush(Color.FromRgb(0, 82, 204)));
+            factory.SetValue(Button.BackgroundProperty, new SolidColorBrush(Color.FromRgb(230, 240, 255)));
+            factory.SetValue(Button.BorderThicknessProperty, new Thickness(0));
+            factory.SetValue(Button.CursorProperty, Cursors.Hand);
+            factory.AddHandler(Button.ClickEvent, new RoutedEventHandler(OnRowZoomClick));
+            zoomCol.CellTemplate = new DataTemplate { VisualTree = factory };
+            GridData.Columns.Add(zoomCol);
+
+            // Dynamic original columns
+            foreach (var col in _currentTable.Columns)
+            {
+                var safeKey = safeNames[col];
+                var dgc = new DataGridTextColumn
+                {
+                    Header = col,
+                    Binding = new Binding($"[{safeKey}]"),
+                    MinWidth = 90,
+                    MaxWidth = 320,
+                };
+                GridData.Columns.Add(dgc);
+                _columnMap[col] = dgc;
+                _colToggles.Add(new ColumnToggleItem
+                {
+                    ColumnName = col,
+                    IsVisible = true,
+                    OnToggle = (name, vis) =>
+                    {
+                        if (_columnMap.TryGetValue(name, out var dc))
+                            dc.Visibility = vis ? Visibility.Visible : Visibility.Collapsed;
+                    },
+                });
+            }
+
+            GridData.ItemsSource = _dataTable.DefaultView;
+            ApplyFreezeCount();
+            ApplySearchFilter();
+        }
+
+        private async void OnRowZoomClick(object sender, RoutedEventArgs e)
+        {
+            if (_currentTable == null) return;
+            if ((sender as FrameworkElement)?.DataContext is not DataRowView drv) return;
+            int idx = Convert.ToInt32(drv["_RowIdx"]);
+            if (idx < 0 || idx >= _currentTable.Rows.Count) return;
+            var r = _currentTable.Rows[idx];
+            if (!r.HasZoom)
+            {
+                TxtStatusLeft.Text = $"Dòng {r.RowNo} không có tọa độ để Zoom.";
+                return;
+            }
+            var ok = await MapZoomService.ZoomToWgs84BoundsAsync(r.Bounds);
+            TxtStatusLeft.Text = ok
+                ? $"Đã Zoom tới dòng {r.RowNo} ({r.RecordId}) trên MapView.Active."
+                : "Chưa có bản đồ đang mở (MapView.Active == null).";
+        }
+
+        private void ApplyFreezeCount()
+        {
+            if (CmbFreeze.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int cnt))
+                GridData.FrozenColumnCount = Math.Max(0, Math.Min(cnt, GridData.Columns.Count));
+        }
+
+        private void OnFreezeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (GridData != null) ApplyFreezeCount();
+        }
+
+        private void ApplySearchFilter()
+        {
+            if (_dataTable == null || _currentTable == null) return;
+            var q = (TxtSearch.Text ?? "").Trim();
+            if (string.IsNullOrEmpty(q))
+            {
+                _dataTable.DefaultView.RowFilter = "";
+            }
+            else
+            {
+                var esc = q.Replace("'", "''").Replace("[", "[[]").Replace("%", "[%]").Replace("*", "[*]");
+                var clauses = new List<string> { $"[_RecordId] LIKE '%{esc}%'" };
+                foreach (DataColumn c in _dataTable.Columns)
+                {
+                    if (c.ColumnName.StartsWith("C"))
+                        clauses.Add($"[{c.ColumnName}] LIKE '%{esc}%'");
+                }
+                _dataTable.DefaultView.RowFilter = string.Join(" OR ", clauses);
+            }
+
+            var shown = _dataTable.DefaultView.Count;
+            var skipTxt = _currentTable.SkippedRows > 0 ? $" · Bỏ {_currentTable.SkippedRows} dòng tiêu đề (hdr={_currentTable.HeaderRow})" : "";
+            TxtStatusLeft.Text =
+                $"{_currentTable.DisplayTitle} · Hiển thị {shown:N0}/{_currentTable.RowCount:N0} dòng · {_currentTable.ColCount} cột · {_currentTable.KindOrStrategy}{skipTxt} · Có tọa độ: {_currentTable.BoundsCount:N0}";
+        }
+
+        private void OnSearchChanged(object sender, TextChangedEventArgs e) => ApplySearchFilter();
+
+        private void OnToggleSidebar(object sender, RoutedEventArgs e)
+        {
+            if (_sidebarOpen)
+            {
+                _lastSidebarWidth = Math.Max(180, SidebarCol.ActualWidth);
+                SidebarCol.Width = new GridLength(0);
+                SplitterCol.Width = new GridLength(0);
+                SidebarBorder.Visibility = Visibility.Collapsed;
+                _sidebarOpen = false;
+            }
+            else
+            {
+                SidebarCol.Width = new GridLength(_lastSidebarWidth);
+                SplitterCol.Width = new GridLength(5);
+                SidebarBorder.Visibility = Visibility.Visible;
+                _sidebarOpen = true;
+            }
+        }
+
+        private void OnWindowKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.B && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                OnToggleSidebar(sender, null);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                TxtSearch.Focus();
+                TxtSearch.SelectAll();
+                e.Handled = true;
+            }
+        }
+
+        private async void OnRefreshClick(object sender, RoutedEventArgs e)
+        {
+            if (_refreshAction == null) return;
+            TxtStatusLeft.Text = "Đang tải lại dữ liệu...";
+            var ds = await _refreshAction();
+            if (ds != null) ApplyDataset(ds);
+        }
+
+        private void OnCopyRowClick(object sender, RoutedEventArgs e)
+        {
+            if (GridData.SelectedItem is not DataRowView drv || _currentTable == null)
+            {
+                TxtStatusLeft.Text = "Chọn 1 dòng để Copy.";
+                return;
+            }
+            int idx = Convert.ToInt32(drv["_RowIdx"]);
+            var r = _currentTable.Rows[idx];
+            var sb = new StringBuilder();
+            sb.AppendLine($"#={r.RowNo}\tID={r.RecordId}");
+            foreach (var c in _currentTable.Columns)
+                sb.AppendLine($"{c}: {(r.Values.TryGetValue(c, out var v) ? v : "")}");
+            Clipboard.SetText(sb.ToString());
+            TxtStatusLeft.Text = $"Đã copy dòng {r.RowNo} ({r.RecordId}) vào Clipboard.";
+        }
+
+        private void OnOpenFolderClick(object sender, RoutedEventArgs e)
+        {
+            string target = _currentTable?.FilePath ?? _dataset?.InputPaths?.FirstOrDefault();
+            if (string.IsNullOrEmpty(target)) return;
+            var dir = Directory.Exists(target) ? target : Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
+        }
+
+        private async void OnExportExcelClick(object sender, RoutedEventArgs e)
+        {
+            if (_dataset == null || _dataset.InputPaths.Count == 0) return;
+            var dlg = new SaveFileDialog
+            {
+                Title = "Xuất dữ liệu sang Excel (.xlsx)",
+                Filter = "Excel Workbook (*.xlsx)|*.xlsx",
+                FileName = _dataset.SourceType == "SQL" ? "SVT_SQL_Export.xlsx" : "SVT_PMIS_Clean.xlsx",
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            TxtStatusLeft.Text = "Đang xuất Excel & kiểm chứng...";
+            PythonResultEnvelope res;
+            if (_dataset.SourceType == "SQL")
+            {
+                res = await PythonBridge.RunAsync(
+                    "sql-export-xlsx",
+                    new { inputs = _dataset.InputPaths, output_xlsx = dlg.FileName },
+                    onLog: _logCallback);
+            }
+            else
+            {
+                var src = _currentTable?.FilePath ?? _dataset.InputPaths.First();
+                res = await PythonBridge.RunAsync(
+                    "excel-export-xlsx",
+                    new { input_path = src, output_xlsx = dlg.FileName },
+                    onLog: _logCallback);
+            }
+
+            if (res.Success)
+            {
+                var verifiedTxt = "Đã xuất Excel sạch thành công.";
+                if (_dataset.SourceType == "SQL" && res.Data.TryGetProperty("verification", out var v))
+                {
+                    bool ok = v.TryGetProperty("verified", out var okEl) && okEl.GetBoolean();
+                    verifiedTxt = ok ? "✅ Kiểm chứng 3 lớp SQL ↔ Excel: PASS 100%" : "⚠ Kiểm chứng 3 lớp có sai lệch!";
+                }
+                TxtVerifyBadge.Text = verifiedTxt;
+                TxtStatusLeft.Text = $"{verifiedTxt} → {dlg.FileName}";
+            }
+            else
+            {
+                TxtStatusLeft.Text = $"Lỗi xuất Excel: {res.ErrorMessage}";
+            }
+        }
+
+        private void OnPushProfilerClick(object sender, RoutedEventArgs e)
+        {
+            if (_dataset?.InputPaths == null || _dataset.InputPaths.Count == 0) return;
+            _pushToProfilerAction?.Invoke(_dataset.InputPaths);
+        }
+    }
+}

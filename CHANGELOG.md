@@ -1,0 +1,33 @@
+# Changelog
+
+## v1.2.0 — 2026-12-29 (Deep UN & Commercial UX Edition)
+### Added & Upgraded
+- **Anti-Stacking Radial Offset (`geometry_builder.py`):** Eliminates stacked-point UN errors by keeping 1 inline anchor (`CBD` / `_BUS` / `StructureJunction`) at `(X, Y)` and shifting co-located devices onto a deterministic circle (`R = 0.85m`) + emitting `JUNCTION_JUNCTION_CONNECTIVITY` Associations CSV & spider-leg links.
+- **Auto Terminal Assignment (`geometry_builder.py` + `un_loader.py`):** Reads live `terminalConfigurations` from UN and writes integer `FROMDEVICETERMINAL` / `TODEVICETERMINAL` (`2wXFR`: `High=1`/`Low=2` by MV vs LV; `CBD`: `Source=1`/`Load=2`) onto `ElectricLine`.
+- **1 → 2 Split (`SPLIT_ASSEMBLY_JUNCTION`) & Non-Spatial Object Tables (`un_loader.py` + `schema_audit.py`):** Splits a single TBA/RMU PMIS row into `ElectricAssembly` + internal `ElectricJunction` `_BUS` with `CONTAINMENT` association and exact `split_extra_points` ledger conservation; audits & loads `StructureJunctionObject`, `ElectricJunctionObject`, `StructureEdgeObject`, `ElectricEdgeObject`.
+- **Network Rules Pre-Check & Auto-Disable Topology:** Exports UN rules read-only (`arcpy.un.ExportRules`) to flag uncovered `(Class, AG, AT)` pairs during `DRY-RUN`; auto-calls `DisableNetworkTopology` before bulk `COMMIT`.
+- **Safe Retire Sync (`retire_mode`):** Supports `LOAD_WITH_STATUS`, `QUARANTINE_SKIP`, and `DELETE_RETIRED` (reverse dependency deletion inside `arcpy.da.Editor`).
+- **Persistent Map Preview (`SVT_Preview.gdb` + `PreviewLayerService.cs`):** `DRY-RUN` generates `Preview_Poles`, `Preview_Devices`, `Preview_Lines`, and `Preview_Offset_Links`; C# renders them straight into `MapView.Active` under group layer `SVT_UN · Xem nháp DRY-RUN`.
+- **Commercial WPF UX Upgrades:** Editable `ComboBox` dropdowns + Sheet filter + search + `✓ Duyệt Sheet đang chọn` on Tab `Mapping`; 6-step visual stepper + UN technical controls on Tab `Loader`; Zero-Leak 2-level Ledger Banner on Tab `Profiler`; automatic session persistence (`Services/SessionStore.cs` → `%LOCALAPPDATA%\SVT_UN\session.json`).
+
+## v1.1.0 — 2026-12-29 (Zero-Leak Row-Level Edition)
+### Added & Fixed
+- **Stale XML Dimension Fix (`ws.reset_dimensions()`):** Reads 100% of rows/columns in `NPT\PMIS hieu chinh\*.xlsx` (previously truncated to cell `A1` in `openpyxl read_only=True`).
+- **Streaming Zero-Leak Reader + Level-1 Physical Ledger (`excel_viewer.py`):** Streams large workbooks (`Vị trí- Dây.xlsx`, 206,626 rows) with low RAM, normalizes Unicode NFC & single-space pseudo-nulls, converts unformatted serial date floats (`44131.342...`), cleans ISO `.0` timestamps, strips EVN-ICT footer watermarks + Base64 signatures + `Tổng cộng` total rows, and asserts `physical_rows == preheader_rows + header_rows + blank_rows + footer_rows + data_rows` on EVERY sheet.
+- **Multi-Hop Parent Spatial Index (`geometry_builder.py`):** Resolves 1–6 hop parent chains (`MBA → TBA → Vị trí`, `LBS → RMU → Vị trí`, `Mã tìm kiếm cha/thiết bị` aliases, and CPC backslash hierarchy paths `Vị trí lắp đặt`), detects scrap warehouse paths (`Kho thu hồi` / `nhập sai (xoá)`), merges `Trụ điện 22kV` attributes (`HEIGHT`, `POLE_USE`, `POLE_CATEGORY`, foundation notes) into parent `Vị trí 22kV` without duplicate points, adds `JUMP_LINE` length check & `PHASESNORMAL` bitmask coercion (`A=4, B=2, C=1, ABC=7`).
+- **5-Sheet Actionable Quarantine Workbook (`Rejected_Rows.xlsx`):** `00_TONG_HOP_DOI_SOAT`, `01_THIEU_TOA_DO_ListNonLatLong`, `02_THIEU_TRUNG_MA_PMIS`, `03_NGOAI_VUNG_ServiceTerritory`, `04_LOI_DOMAIN_KHO_THU_HOI`.
+- **23-Sheet SPC Raw Mapping & Exact Split Accounting:** Routes `Trụ điện 22kV` → `MERGE_INTO:StructureJunction`, accessory sheets → `NON_SPATIAL_SKIP`, exports both `STRUCTURAL_ATTACHMENT` and `CONTAINMENT` Associations CSVs, and tracks `split_extra_segments` explicitly so Level-2 equation always matches 100%.
+- Verified against ALL **21 Excel files (`429,433` physical rows)** in `c:\GIS\Data` and real 23-sheet Đà Lạt `SPC\Raw` E2E load into isolated Staging Mobile GDB Utility Network.
+
+## v1.0.0 — 2026-12-28
+### Added
+- Native ArcGIS Pro 3.8 Add-in `SVT_UN.esriAddinX` (Zero-Install embedded Python engine under `Install/python/`).
+- Ribbon tab **`SVT_UN`** (4 groups / 7 large buttons, no numeric prefixes) + 7-tab Dockpane + native virtualized `ProWindow` Data Viewer (`FrozenColumnCount` pinning, `Ctrl+B` collapsible sidebar, `Ctrl+F` search, column picker, live `Zoom →`, Excel export).
+- **SQL Viewer (`sql_viewer.py`):** Read-only T-SQL parser, WKT bounds extraction, 3-layer verified Excel exporter.
+- **Excel Viewer (`excel_viewer.py`):** `.xls`/`.xlsx` reader, auto-header detector, 17 PMIS Common Core detector, Vietnam Lat/Lon swap detector, clean `.xlsx` exporter.
+- **Schema Inspector (`schema_audit.py`):** Read-only UN audit (`CRS`, `Z/M`, `ServiceTerritory`, Subtypes, Domains, `ASSETTYPE <= 1023`, `SplitPolicy`, Tiers, `ERR-SCHEMA-01` lock, multi-sheet Excel report).
+- **PMIS Profiler (`pmis_profiler.py`):** Read-only profiling (`ERR-KEY-04`, `ERR-GEO-01`, `WARN-GEO-03`, `WARN-JOIN-01`, `Rejected_Rows.xlsx`).
+- **Mapping Studio (`mapping_studio.py`):** Vietnamese fuzzy matcher (handles typos like `Mã đườn dây`), Excel Contract with `DataValidation` dropdowns, canonical SHA-256 tamper-evident Approval Hash.
+- **UN Loader (`un_loader.py` + `geometry_builder.py`):** 3-Gate COMMIT lock, `O(1)` Auto-Join X/Y, `STTPMIS`/tree-ordered `Polyline Z`, dynamic SR + automatic Datum transformation, controlled snapping (`<= 0.50m`) & inline line splitting, fast `SHAPE@XYZ`, `update_attributes_only` mode, idempotent `UPSERT` preserving `GlobalID` inside `arcpy.da.Editor`, `ImportAssociations`, optional `ImportSubnetworkControllers`, graceful cancel rollback.
+- **Topology Verifier (`un_verifier.py`):** `EnableNetworkTopology` (`ONLY_ERRORS` / `ENABLE_TOPO`), `ValidateNetworkTopology`, Dirty Areas/Errors with WGS84 Zoom, `Connected Trace`, 1-1 equation verification, HTML & Excel reconciliation reports.
+- 10 standardized message codes + collapsible Console + micro-controls (`↻`, `?`, `■ Hủy an toàn`, `⧉ Copy Log`, `📂 Log`).

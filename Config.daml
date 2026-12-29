@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ArcGIS defaultAssembly="SVT_UN.dll" defaultNamespace="SVT_UN" xmlns="http://schemas.esri.com/DADF/Registry" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://schemas.esri.com/DADF/Registry Registry.xsd">
+  <AddInInfo id="{6d2e4c81-9f3a-4b7e-8c12-5a7f90e1b2c3}" version="1.2.0" desktopVersion="3.6">
+    <Name>SVT_UN</Name>
+    <Description>Bộ công cụ chuẩn hóa, xem trực tiếp SQL/Excel (ProWindow) và nạp dữ liệu Excel PMIS thẳng vào ArcGIS Utility Network.</Description>
+    <Author>Sun Viet Technology</Author>
+    <Company>Sun Viet Technology</Company>
+    <Date>12/28/2026</Date>
+    <Subject>Framework</Subject>
+    <Image>pack://application:,,,/SVT_UN;component/Images/App32.png</Image>
+  </AddInInfo>
+
+  <modules>
+    <insertModule id="SVT_UN_Module" className="SvtModule" autoLoad="false" caption="SVT_UN">
+      <tabs>
+        <tab id="SVT_UN_Tab" caption="SVT_UN">
+          <group refID="SVT_UN_ViewerGroup" />
+          <group refID="SVT_UN_PrepareGroup" />
+          <group refID="SVT_UN_ImportGroup" />
+          <group refID="SVT_UN_VerifyGroup" />
+        </tab>
+      </tabs>
+
+      <groups>
+        <group id="SVT_UN_ViewerGroup" caption="Xem nhanh Dữ liệu" appearsOnAddInTab="true">
+          <button refID="SVT_UN_SqlViewerBtn" size="large" />
+          <button refID="SVT_UN_ExcelViewerBtn" size="large" />
+        </group>
+        <group id="SVT_UN_PrepareGroup" caption="Chuẩn bị &amp; Kiểm định" appearsOnAddInTab="true">
+          <button refID="SVT_UN_SchemaBtn" size="large" />
+          <button refID="SVT_UN_ProfilerBtn" size="large" />
+        </group>
+        <group id="SVT_UN_ImportGroup" caption="Ánh xạ &amp; Nạp lưới" appearsOnAddInTab="true">
+          <button refID="SVT_UN_MappingBtn" size="large" />
+          <button refID="SVT_UN_LoaderBtn" size="large" />
+        </group>
+        <group id="SVT_UN_VerifyGroup" caption="Nghiệm thu" appearsOnAddInTab="true">
+          <button refID="SVT_UN_VerifierBtn" size="large" />
+        </group>
+      </groups>
+
+      <controls>
+        <button id="SVT_UN_SqlViewerBtn" caption="SQL&#xA;Viewer" className="UI.SqlViewerButton" loadOnClick="true" keytip="SQ" smallImage="pack://application:,,,/SVT_UN;component/Images/SqlViewer16.png" largeImage="pack://application:,,,/SVT_UN;component/Images/SqlViewer32.png">
+          <tooltip heading="SQL Viewer &amp; Export Excel">
+            Đọc file .sql (chỉ-đọc), mở cửa sổ ProWindow native trong ArcGIS Pro, bấm Zoom tới tọa độ và tải về Excel (.xlsx) đã kiểm chứng 3 lớp.<disabledText /></tooltip>
+        </button>
+        <button id="SVT_UN_ExcelViewerBtn" caption="Excel&#xA;Viewer" className="UI.ExcelViewerButton" loadOnClick="true" keytip="EX" smallImage="pack://application:,,,/SVT_UN;component/Images/ExcelViewer16.png" largeImage="pack://application:,,,/SVT_UN;component/Images/ExcelViewer32.png">
+          <tooltip heading="Excel Viewer (PMIS / Raw)">
+            Tự động bỏ dòng tiêu đề hành chính, xem nhanh từng Sheet trong ProWindow native, phân loại X/Y vs Auto-Join và xuất .xlsx sạch.<disabledText /></tooltip>
+        </button>
+        <button id="SVT_UN_SchemaBtn" caption="Schema&#xA;Inspector" className="UI.SchemaInspectorButton" loadOnClick="true" keytip="SC" smallImage="pack://application:,,,/SVT_UN;component/Images/Schema16.png" largeImage="pack://application:,,,/SVT_UN;component/Images/Schema32.png">
+          <tooltip heading="Schema Inspector">
+            Kiểm định hệ tọa độ, Z/M, biên ServiceTerritory, Subtype, Domain và Tiers của UN đích (100% chỉ-đọc).<disabledText /></tooltip>
+        </button>
+        <button id="SVT_UN_ProfilerBtn" caption="PMIS&#xA;Profiler" className="UI.PmisProfilerButton" loadOnClick="true" keytip="PR" smallImage="pack://application:,,,/SVT_UN;component/Images/Profiler16.png" largeImage="pack://application:,,,/SVT_UN;component/Images/Profiler32.png">
+          <tooltip heading="PMIS Profiler">
+            Quét file Excel PMIS thô: dò dòng tiêu đề, kiểm tra tọa độ, đảo Lat/Lon, biên ServiceTerritory và trùng/thiếu PMIS_ID.<disabledText /></tooltip>
+        </button>
+        <button id="SVT_UN_MappingBtn" caption="Mapping&#xA;Studio" className="UI.MappingStudioButton" loadOnClick="true" keytip="MP" smallImage="pack://application:,,,/SVT_UN;component/Images/Mapping16.png" largeImage="pack://application:,,,/SVT_UN;component/Images/Mapping32.png">
+          <tooltip heading="Mapping Studio">
+            Đối chiếu động PMIS ↔ UN, duyệt từng dòng với Contract Hash SHA-256 và xuất/kiểm chứng PMIS_to_UN_Contract.xlsx có Dropdown.<disabledText /></tooltip>
+        </button>
+        <button id="SVT_UN_LoaderBtn" caption="UN&#xA;Loader" className="UI.UnLoaderButton" loadOnClick="true" keytip="LD" smallImage="pack://application:,,,/SVT_UN;component/Images/Loader16.png" largeImage="pack://application:,,,/SVT_UN;component/Images/Loader32.png">
+          <tooltip heading="UN Loader">
+            Cơ chế duyệt 3 chốt bảo vệ: chạy DRY-RUN hoặc COMMIT an toàn qua arcpy.da.Editor (Join X/Y, Polyline Z, Snap/Split, Upsert PMIS_ID).<disabledText /></tooltip>
+        </button>
+        <button id="SVT_UN_VerifierBtn" caption="Topology&#xA;Verifier" className="UI.TopologyVerifierButton" loadOnClick="true" keytip="VF" smallImage="pack://application:,,,/SVT_UN;component/Images/Verifier16.png" largeImage="pack://application:,,,/SVT_UN;component/Images/Verifier32.png">
+          <tooltip heading="Topology Verifier">
+            Chạy ValidateNetworkTopology, Connected Trace, đối soát 1-1 PMIS ↔ UN, Zoom Dirty Areas và xuất báo cáo HTML/Excel.<disabledText /></tooltip>
+        </button>
+      </controls>
+
+      <dockPanes>
+        <dockPane id="SVT_UN_MainDockPane" caption="SVT_UN" className="UI.SvtDockPaneViewModel" dock="group" dockWith="esri_core_projectDockPane" smallImage="pack://application:,,,/SVT_UN;component/Images/App16.png">
+          <content className="UI.SvtDockPaneView" />
+        </dockPane>
+      </dockPanes>
+    </insertModule>
+  </modules>
+</ArcGIS>

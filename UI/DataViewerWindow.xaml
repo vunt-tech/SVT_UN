@@ -1,0 +1,162 @@
+<controls:ProWindow x:Class="SVT_UN.UI.DataViewerWindow"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:ArcGIS.Desktop.Framework.Controls;assembly=ArcGIS.Desktop.Framework"
+                    Title="SVT_UN · Trình xem Dữ liệu (ProWindow)"
+                    Width="1040" Height="624" MinWidth="760" MinHeight="460"
+                    WindowStartupLocation="CenterOwner"
+                    Background="#F4F6F9" Foreground="#0F172A"
+                    FontFamily="Segoe UI" FontSize="12"
+                    KeyDown="OnWindowKeyDown">
+  <Window.Resources>
+    <SolidColorBrush x:Key="BrandBlue" Color="#0052CC"/>
+    <SolidColorBrush x:Key="BorderSoft" Color="#CBD5E1"/>
+    <Style x:Key="ToolBtn" TargetType="Button">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Foreground" Value="#0F172A"/>
+      <Setter Property="BorderBrush" Value="{StaticResource BorderSoft}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="8,4"/>
+      <Setter Property="Margin" Value="0,0,4,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="11.5"/>
+    </Style>
+    <Style x:Key="PrimaryToolBtn" TargetType="Button">
+      <Setter Property="Background" Value="{StaticResource BrandBlue}"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="Margin" Value="0,0,4,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="11.5"/>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <!-- TOP TOOLBAR -->
+    <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1" Padding="8,6">
+      <DockPanel LastChildFill="False">
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+          <Button x:Name="BtnToggleSidebar" Content="◧" ToolTip="Đóng/mở thanh bên (Ctrl+B)" Style="{StaticResource ToolBtn}" FontSize="13" Click="OnToggleSidebar"/>
+          <Border Background="#E6F0FF" CornerRadius="4" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+            <TextBlock x:Name="TxtSourceBadge" Text="SQL" Foreground="#0052CC" FontWeight="Bold" FontSize="11"/>
+          </Border>
+          <TextBox x:Name="TxtSearch" Width="210" Padding="6,3" VerticalContentAlignment="Center" Margin="0,0,6,0"
+                   ToolTip="Tìm nhanh trong bảng (Ctrl+F)" TextChanged="OnSearchChanged"/>
+          <TextBlock Text="📌 Ghim:" VerticalAlignment="Center" Margin="2,0,4,0" FontSize="11.5" Foreground="#334155"/>
+          <ComboBox x:Name="CmbFreeze" Width="78" SelectedIndex="2" VerticalContentAlignment="Center" Margin="0,0,6,0" SelectionChanged="OnFreezeChanged">
+            <ComboBoxItem Content="0 cột" Tag="0"/>
+            <ComboBoxItem Content="1 cột" Tag="1"/>
+            <ComboBoxItem Content="2 cột" Tag="2"/>
+            <ComboBoxItem Content="3 cột" Tag="3"/>
+          </ComboBox>
+          <ToggleButton x:Name="BtnColumns" Content="⚙ Chọn cột" Padding="8,4" Margin="0,0,4,0" FontSize="11.5"
+                        Background="White" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"/>
+          <Popup IsOpen="{Binding IsChecked, ElementName=BtnColumns, Mode=TwoWay}"
+                 PlacementTarget="{Binding ElementName=BtnColumns}" StaysOpen="False" AllowsTransparency="True">
+            <Border Background="White" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1" CornerRadius="6" Padding="8" MaxHeight="320" MinWidth="210">
+              <StackPanel>
+                <TextBlock Text="Ẩn / Hiện cột hiển thị" FontWeight="Bold" FontSize="11.5" Margin="0,0,0,6"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260">
+                  <ItemsControl x:Name="ColPickerList">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <CheckBox Content="{Binding ColumnName}" IsChecked="{Binding IsVisible, Mode=TwoWay}" Margin="0,2"/>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+          </Popup>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+          <Button Content="↻ Làm mới" Style="{StaticResource ToolBtn}" Click="OnRefreshClick"/>
+          <Button Content="⧉ Copy dòng" Style="{StaticResource ToolBtn}" Click="OnCopyRowClick"/>
+          <Button Content="📂 Thư mục" Style="{StaticResource ToolBtn}" Click="OnOpenFolderClick"/>
+          <Button Content="⬇ Tải về Excel (.xlsx)" Style="{StaticResource PrimaryToolBtn}" Click="OnExportExcelClick"/>
+          <Button x:Name="BtnPushProfiler" Content="Đẩy sang Profiler →" Style="{StaticResource ToolBtn}" Click="OnPushProfilerClick"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- MAIN SPLIT: SIDEBAR + DATA GRID -->
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="SidebarCol" Width="248" MinWidth="0"/>
+        <ColumnDefinition x:Name="SplitterCol" Width="5"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+
+      <!-- COLLAPSIBLE LEFT SIDEBAR -->
+      <Border x:Name="SidebarBorder" Grid.Column="0" Background="White" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,1,0">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1" Padding="8,6">
+            <DockPanel>
+              <TextBlock Text="Danh sách Bảng / Sheet" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+              <Button Content="◀ Thu gọn" DockPanel.Dock="Right" Background="Transparent" BorderThickness="0"
+                      Foreground="#0052CC" FontSize="10.5" Cursor="Hand" Click="OnToggleSidebar"/>
+            </DockPanel>
+          </Border>
+          <Border DockPanel.Dock="Bottom" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="0,1,0,0" Padding="8,6">
+            <TextBlock x:Name="TxtVerifyBadge" Text="Chưa kiểm chứng xuất Excel" FontSize="11" Foreground="#166534" TextWrapping="Wrap"/>
+          </Border>
+          <ListBox x:Name="TableList" BorderThickness="0" SelectionChanged="OnTableSelected" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Padding="6,5" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+                  <StackPanel>
+                    <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="11.5" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+
+      <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="#E2E8F0"/>
+
+      <!-- VIRTUALIZED DATA GRID -->
+      <Grid Grid.Column="2" Background="White">
+        <DataGrid x:Name="GridData"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  HeadersVisibility="Column"
+                  GridLinesVisibility="All"
+                  HorizontalGridLinesBrush="#E2E8F0"
+                  VerticalGridLinesBrush="#E2E8F0"
+                  BorderThickness="0"
+                  RowBackground="White"
+                  AlternatingRowBackground="#F8FAFC"
+                  SelectionMode="Single"
+                  FrozenColumnCount="2"
+                  EnableRowVirtualization="True"
+                  EnableColumnVirtualization="True"
+                  VirtualizingPanel.IsVirtualizing="True"
+                  VirtualizingPanel.VirtualizationMode="Recycling"
+                  FontSize="11.5"/>
+        <TextBlock x:Name="TxtEmpty" Text="Chọn một bảng/sheet ở thanh bên trái để xem dữ liệu."
+                   HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#64748B" FontSize="12.5" Visibility="Collapsed"/>
+      </Grid>
+    </Grid>
+
+    <!-- STATUS BAR -->
+    <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,1,0,0" Padding="10,4">
+      <DockPanel>
+        <TextBlock x:Name="TxtStatusLeft" Text="Sẵn sàng" FontSize="11" Foreground="#334155" VerticalAlignment="Center"/>
+        <TextBlock x:Name="TxtStatusRight" DockPanel.Dock="Right" Text="Phím tắt: Ctrl+B ẩn/hiện sidebar · Ctrl+F tìm kiếm"
+                   FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center"/>
+      </DockPanel>
+    </Border>
+  </Grid>
+</controls:ProWindow>
