@@ -3,7 +3,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:ArcGIS.Desktop.Framework.Controls;assembly=ArcGIS.Desktop.Framework"
                     Title="SVT_UN · Trình xem Dữ liệu (ProWindow)"
-                    Width="1140" Height="640" MinWidth="820" MinHeight="460"
+                    Width="1220" Height="650" MinWidth="860" MinHeight="460"
                     WindowStartupLocation="CenterScreen"
                     ShowMinButton="True" ShowMaxRestoreButton="True"
                     ShowInTaskbar="True" ResizeMode="CanResizeWithGrip"
@@ -22,6 +22,24 @@
       <Setter Property="Margin" Value="0,0,4,0"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="5" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#EFF6FF"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BrandBlue}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="PrimaryToolBtn" TargetType="Button">
       <Setter Property="Background" Value="{StaticResource BrandBlue}"/>
@@ -32,6 +50,79 @@
       <Setter Property="Margin" Value="0,0,4,0"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#0043A6"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="CleanRowStyle" TargetType="DataGridRow">
+      <Setter Property="BorderThickness" Value="0"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="#F1F5F9"/>
+        </Trigger>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="#DBEAFE"/>
+          <Setter Property="Foreground" Value="#0F172A"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="CleanCellStyle" TargetType="DataGridCell">
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="4,2"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Style.Triggers>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="Transparent"/>
+          <Setter Property="Foreground" Value="#0F172A"/>
+          <Setter Property="BorderBrush" Value="Transparent"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SidebarItemStyle" TargetType="ListBoxItem">
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Grid>
+              <Border x:Name="Bd" Background="Transparent" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="9,6">
+                <ContentPresenter/>
+              </Border>
+              <Border x:Name="Bar" Width="3" Background="Transparent" HorizontalAlignment="Left"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsMouseOver" Value="True"/>
+                  <Condition Property="IsSelected" Value="False"/>
+                </MultiTrigger.Conditions>
+                <Setter TargetName="Bd" Property="Background" Value="#F8FAFC"/>
+              </MultiTrigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#EFF6FF"/>
+                <Setter TargetName="Bar" Property="Background" Value="{StaticResource BrandBlue}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Window.Resources>
 
@@ -51,7 +142,7 @@
             <TextBlock x:Name="TxtSourceBadge" Text="SQL" Foreground="#0052CC" FontWeight="Bold" FontSize="11"/>
           </Border>
           <TextBlock Text="🔎" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11.5" Foreground="#64748B"/>
-          <TextBox x:Name="TxtSearch" Width="150" Padding="6,3" VerticalContentAlignment="Center" Margin="0,0,6,0"
+          <TextBox x:Name="TxtSearch" Width="135" Padding="6,3" VerticalContentAlignment="Center" Margin="0,0,6,0"
                    ToolTip="Tìm nhanh trong bảng (Ctrl+F)" TextChanged="OnSearchChanged"/>
           <TextBlock Text="📌 Ghim:" VerticalAlignment="Center" Margin="2,0,4,0" FontSize="11.5" Foreground="#334155"/>
           <ComboBox x:Name="CmbFreeze" Width="78" SelectedIndex="2" VerticalContentAlignment="Center" Margin="0,0,6,0" SelectionChanged="OnFreezeChanged">
@@ -82,8 +173,11 @@
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-          <Button x:Name="BtnPlotMap" Content="🗺 Vẽ bản đồ" ToolTip="Vẽ tạm tất cả dòng có tọa độ (theo bộ lọc hiện tại) lên bản đồ và Zoom bao trọn" Style="{StaticResource ToolBtn}" Click="OnPlotTableOnMapClick"/>
-          <Button x:Name="BtnClearMap" Content="✕ Xóa ghim" ToolTip="Xóa toàn bộ ghim đỏ / điểm xanh tạm trên bản đồ" Style="{StaticResource ToolBtn}" Click="OnClearMapOverlaysClick"/>
+          <TextBlock Text="Nối:" VerticalAlignment="Center" Margin="0,0,3,0" FontSize="11" Foreground="#475569"/>
+          <ComboBox x:Name="CmbGroupBy" Width="132" VerticalContentAlignment="Center" Margin="0,0,4,0" FontSize="11"
+                    ToolTip="Chọn cột chung (Mã đường dây / Mã cha / Vị trí...) để tự động nối điểm thành tuyến khi Vẽ bản đồ"/>
+          <Button x:Name="BtnPlotMap" Content="🗺 Vẽ bản đồ" ToolTip="Vẽ các điểm đang lọc và tự nối tuyến theo cột chung lên bản đồ" Style="{StaticResource ToolBtn}" Click="OnPlotTableOnMapClick"/>
+          <Button x:Name="BtnClearMap" Content="✕ Xóa ghim" ToolTip="Xóa toàn bộ ghim đỏ / tuyến xem nháp trên bản đồ" Style="{StaticResource ToolBtn}" Click="OnClearMapOverlaysClick"/>
           <Button x:Name="BtnRefresh" Content="↻" ToolTip="Làm mới dữ liệu" Style="{StaticResource ToolBtn}" Click="OnRefreshClick"/>
           <Button Content="⧉ Copy" ToolTip="Copy dòng đang chọn vào Clipboard" Style="{StaticResource ToolBtn}" Click="OnCopyRowClick"/>
           <Button Content="📂" ToolTip="Mở thư mục chứa file nguồn" Style="{StaticResource ToolBtn}" Click="OnOpenFolderClick"/>
@@ -114,15 +208,13 @@
           <Border DockPanel.Dock="Bottom" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="0,1,0,0" Padding="8,6">
             <TextBlock x:Name="TxtVerifyBadge" Text="Chưa kiểm chứng xuất Excel" FontSize="11" Foreground="#166534" TextWrapping="Wrap"/>
           </Border>
-          <ListBox x:Name="TableList" BorderThickness="0" SelectionChanged="OnTableSelected" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox x:Name="TableList" BorderThickness="0" ItemContainerStyle="{StaticResource SidebarItemStyle}" SelectionChanged="OnTableSelected" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <Border Padding="6,5" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
-                  <StackPanel>
-                    <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="11.5" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,1,0,0"/>
-                  </StackPanel>
-                </Border>
+                <StackPanel>
+                  <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="11.5" Foreground="#0F172A" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                </StackPanel>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
@@ -143,6 +235,8 @@
                   BorderThickness="0"
                   RowBackground="White"
                   AlternatingRowBackground="#F8FAFC"
+                  RowStyle="{StaticResource CleanRowStyle}"
+                  CellStyle="{StaticResource CleanCellStyle}"
                   SelectionMode="Single"
                   FrozenColumnCount="2"
                   EnableRowVirtualization="True"

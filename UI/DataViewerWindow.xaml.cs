@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Data;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -24,6 +25,9 @@ namespace SVT_UN.UI
 {
     public partial class DataViewerWindow : ProWindow
     {
+        private const string AutoGroupToken = "(Tự động nối tuyến)";
+        private const string PointsOnlyToken = "(Chỉ vẽ điểm)";
+
         private ViewerDataset _dataset;
         private ViewerTableSummary _currentTable;
         private DataTable _dataTable;
@@ -106,6 +110,7 @@ namespace SVT_UN.UI
             GridData.Columns.Clear();
             _columnMap.Clear();
             _colToggles.Clear();
+            CmbGroupBy.Items.Clear();
 
             if (_currentTable == null)
             {
@@ -114,6 +119,11 @@ namespace SVT_UN.UI
                 return;
             }
             TxtEmpty.Visibility = Visibility.Collapsed;
+
+            CmbGroupBy.Items.Add(AutoGroupToken);
+            CmbGroupBy.Items.Add(PointsOnlyToken);
+            foreach (var c in _currentTable.Columns) CmbGroupBy.Items.Add(c);
+            CmbGroupBy.SelectedIndex = 0;
 
             // Build DataTable for instant virtualized display & search filtering
             var dt = new DataTable();
@@ -232,6 +242,96 @@ namespace SVT_UN.UI
             TxtStatusLeft.Text = $"Đã Zoom & cắm ghim đỏ tại dòng {r.RowNo} ({r.RecordId}) [{zres.CenterLon:F6}°E, {zres.CenterLat:F6}°N].{bmHint}";
         }
 
+        private static string NormCol(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            var n = s.Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(n.Length);
+            foreach (var ch in n)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark) continue;
+                sb.Append(ch == 'đ' || ch == 'Đ' ? 'd' : char.ToLowerInvariant(ch));
+            }
+            return Regex.Replace(sb.ToString(), @"[^a-z0-9]+", "");
+        }
+
+        private static string DetectAutoGroupColumn(ViewerTableSummary tbl)
+        {
+            if (tbl?.Columns == null || tbl.Columns.Count == 0) return null;
+            string[] tier1 = { "mathietbicha", "maduongday", "idduongday", "maxuattuyen", "idpmischa", "parentid", "parentsearchid", "matimkiemcha", "mahethongcha", "feederid" };
+            string[] tier2 = { "thietbicongtrinhcha", "duongdaytba", "tenduongday", "duongday", "tuyenday", "tuyen", "xuattuyen" };
+            string[] tier3 = { "vitrilapdat", "duongdan", "donvi" };
+
+            foreach (var keys in new[] { tier1, tier2, tier3 })
+            {
+                foreach (var c in tbl.Columns)
+                {
+                    var nc = NormCol(c);
+                    if (keys.Any(k => nc == k || (k.Length >= 6 && nc.Contains(k))))
+                    {
+                        bool hasRepeats = HasGroupedCoordinateValues(tbl, c);
+                        if (hasRepeats) return c;
+                    }
+                }
+            }
+
+            // Fallback for headerless sheets (e.g. Col_1): pick first column with repeated shared values among coordinate rows
+            foreach (var c in tbl.Columns.Take(6))
+            {
+                if (NormCol(c) is "x" or "y" or "lat" or "lon" or "kinhdo" or "vido" or "toadox" or "toadoy" or "stt" or "sttpmis")
+                    continue;
+                if (HasGroupedCoordinateValues(tbl, c)) return c;
+            }
+            return null;
+        }
+
+        private static bool HasGroupedCoordinateValues(ViewerTableSummary tbl, string col)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in tbl.Rows)
+            {
+                if (!r.HasZoom) continue;
+                var raw = r.Values.TryGetValue(col, out var v) ? NormalizeGroupValue(col, v) : "";
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                counts[raw] = counts.TryGetValue(raw, out int cur) ? cur + 1 : 1;
+                if (counts[raw] >= 2) return true;
+            }
+            return false;
+        }
+
+        private static string NormalizeGroupValue(string colName, string rawVal)
+        {
+            var s = (rawVal ?? "").Trim();
+            if (string.IsNullOrEmpty(s)) return "";
+            var nc = NormCol(colName);
+            if (nc.Contains("vitrilapdat") || s.Contains('\\') || s.Contains('/'))
+            {
+                var sep = s.Contains('\\') ? '\\' : '/';
+                var parts = s.Split(new[] { sep }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 3)
+                    return string.Join(sep.ToString(), parts.Take(parts.Length - 1));
+            }
+            return s;
+        }
+
+        private static string DetectSortColumn(ViewerTableSummary tbl, string groupCol)
+        {
+            if (tbl?.Columns == null) return null;
+            string[] preferred = { "sttpmis", "sttcot", "thutucot", "thutu", "stt" };
+            foreach (var k in preferred)
+            {
+                var hit = tbl.Columns.FirstOrDefault(c => NormCol(c) == k);
+                if (hit != null) return hit;
+            }
+            string[] nameCols = { "tenthietbi", "thietbicongtrinh", "vitricot", "tenvitri" };
+            foreach (var k in nameCols)
+            {
+                var hit = tbl.Columns.FirstOrDefault(c => NormCol(c).Contains(k));
+                if (hit != null && hit != groupCol) return hit;
+            }
+            return null;
+        }
+
         private async void OnPlotTableOnMapClick(object sender, RoutedEventArgs e)
         {
             if (_currentTable == null || _dataTable == null)
@@ -239,29 +339,57 @@ namespace SVT_UN.UI
                 TxtStatusLeft.Text = "Chưa có bảng dữ liệu nào để vẽ lên bản đồ.";
                 return;
             }
-            var boundsList = new List<double[]>();
+
+            var selMode = CmbGroupBy.SelectedItem?.ToString() ?? AutoGroupToken;
+            bool connectLines = selMode != PointsOnlyToken;
+            string groupCol = null;
+            if (connectLines)
+            {
+                groupCol = selMode == AutoGroupToken ? DetectAutoGroupColumn(_currentTable) : selMode;
+                if (string.IsNullOrEmpty(groupCol)) connectLines = false;
+            }
+            string sortCol = connectLines ? DetectSortColumn(_currentTable, groupCol) : null;
+
+            var plotItems = new List<PlotItem>();
+            int seq = 0;
             foreach (DataRowView drv in _dataTable.DefaultView)
             {
                 int idx = Convert.ToInt32(drv["_RowIdx"]);
-                if (idx >= 0 && idx < _currentTable.Rows.Count)
+                if (idx < 0 || idx >= _currentTable.Rows.Count) continue;
+                var r = _currentTable.Rows[idx];
+                if (!r.HasZoom) continue;
+                string gVal = "";
+                if (connectLines && groupCol != null && r.Values.TryGetValue(groupCol, out var gv))
+                    gVal = NormalizeGroupValue(groupCol, gv);
+                string sVal = "";
+                if (connectLines && sortCol != null && r.Values.TryGetValue(sortCol, out var sv))
+                    sVal = sv ?? "";
+                plotItems.Add(new PlotItem
                 {
-                    var r = _currentTable.Rows[idx];
-                    if (r.HasZoom) boundsList.Add(r.Bounds);
-                }
+                    Bounds = r.Bounds,
+                    GroupKey = gVal,
+                    SortKey = sVal,
+                    RowOrder = seq++,
+                });
             }
-            if (boundsList.Count == 0)
+
+            if (plotItems.Count == 0)
             {
                 TxtStatusLeft.Text = $"Bảng '{_currentTable.DisplayTitle}' (theo bộ lọc hiện tại) không có dòng nào chứa tọa độ.";
                 return;
             }
-            var (plotted, hasBasemap) = await MapZoomService.PlotTableBoundsAsync(boundsList);
-            if (plotted == 0)
+
+            var res = await MapZoomService.PlotTableFeaturesAsync(plotItems, connectLines);
+            if (res.PointCount == 0)
             {
                 TxtStatusLeft.Text = "Chưa có bản đồ đang mở (MapView.Active == null).";
                 return;
             }
-            var bmHint = hasBasemap ? "" : " · Chú ý: Map chưa bật Basemap nên nền trắng (vào Map → Basemap để bật nền).";
-            TxtStatusLeft.Text = $"✅ Đã vẽ tạm {plotted:N0} điểm xanh từ '{_currentTable.DisplayTitle}' lên bản đồ (không ghi DB).{bmHint}";
+            var bmHint = res.HasBasemap ? "" : " · Chú ý: Map chưa bật Basemap nên nền trắng (vào Map → Basemap để bật nền).";
+            if (connectLines && res.LineCount > 0)
+                TxtStatusLeft.Text = $"✅ Đã vẽ {res.PointCount:N0} điểm & nối {res.GroupCount} tuyến ({res.LineCount} đoạn) theo [{groupCol}] lên bản đồ (không ghi DB).{bmHint}";
+            else
+                TxtStatusLeft.Text = $"✅ Đã vẽ tạm {res.PointCount:N0} điểm từ '{_currentTable.DisplayTitle}' lên bản đồ (không ghi DB).{bmHint}";
         }
 
         private async void OnClearMapOverlaysClick(object sender, RoutedEventArgs e)

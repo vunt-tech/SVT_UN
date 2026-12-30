@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.5 — 2026-12-30 (Smart Auto-Connect Feeder Plotting & Modern ProWindow Styling)
+### Changed & Improved
+- **Smart Auto-Connect Polyline Plotting (`Services/MapZoomService.cs`, `UI/DataViewerWindow.xaml/.cs`):** Added **`Nối:`** selector (`(Tự động nối tuyến)` / `(Chỉ vẽ điểm)` / any table column) next to `🗺 Vẽ bản đồ`; automatically detects shared EVN feeder/line columns (`Mã thiết bị cha`, `MaDuongDay`, `Đường dây/TBA`, `Vị trí lắp đặt` parent path, or repeated headerless group keys), orders poles naturally (`STT` / `Tên thiết bị`), breaks segments past 5 km to avoid outlier spiderwebs, and draws multi-color feeder lines with soft white casing beneath white-rimmed electric-blue pole markers.
+- **Modern Cartographic Pin & Clean Table Selection (`Services/MapZoomService.cs`, `UI/DataViewerWindow.xaml`):** Replaced ArcGIS Pro's harsh black-outlined overlay circle with a soft translucent glow + white-rimmed crimson pin on `Zoom →`, added hover & soft-blue `#DBEAFE` row selection (`CleanRowStyle`/`CleanCellStyle`) in `DataGrid` and `#EFF6FF` + `3px` left accent indicator (`SidebarItemStyle`) in the table sidebar.
+
 ## v1.2.4 — 2026-12-30 (Streamlined Single Add-In Button & Modern Active/Hover Tabs)
 ### Changed & Improved
 - **Single Ribbon Launcher (`Config.daml`, `UI/RibbonButtons.cs`):** Removed the redundant dedicated `SVT_UN` Ribbon tab and 7 duplicate buttons; replaced with a single **`SVT_UN`** button on ArcGIS Pro's built-in **`Add-In`** tab that activates the DockPane on its current workflow tab (`ShowCurrent()`).

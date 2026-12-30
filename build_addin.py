@@ -119,7 +119,7 @@ def main():
     assert smoke.returncode == 0, f"CLI smoke failed: {smoke.stderr}"
     last = [ln for ln in smoke.stdout.splitlines() if ln.strip()][-1]
     parsed = json.loads(last)
-    assert parsed["type"] == "result" and parsed["data"]["version"] == "1.2.4"
+    assert parsed["type"] == "result" and parsed["data"]["version"] == "1.2.5"
     print(f"[OK] Embedded CLI smoke test PASS (v{parsed['data']['version']})")
     print("\n=== BUILD & INSTALL SUCCESS ===")
 
