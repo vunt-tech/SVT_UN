@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.6 — 2026-12-30 (Real 23-Sheet PMIS Standardization & Zero-Collision Mapping)
+### Fixed & Improved
+- **Zero-Collision Mapping & Control-Token Precedence (`mapping_studio.py`, `un_loader.py`):**
+  - Blocked fuzzy matching (`SequenceMatcher`) on identity/spatial control targets (`PMIS_ID`, `JOIN_KEY:MA_VITRI`, `LINE_FROM`, `LINE_TO`, `SORT_KEY:STTPMIS`, `SHAPE@*`) and false-positive EVN attributes (`Loại thiết bị`, `Năm sản xuất`, `Nước sản xuất`, `Ngày sửa đổi`), eliminating the critical bugs where `Loại thiết bị` (`"BR10-PR-27"`) overwrote `Recloser` `PMIS_ID`s and `Vị trí lắp đặt` (`"Ngoài trời"`) overwrote `Dao cách ly` `Mã thiết bị cha`.
+  - Added exact `NOMINALVOLTAGE` aliases for `U định mức`/`U làm việc` (stopping `U định mức` from fuzzing into `RATED_CURRENT`), prioritized `Trạm cấp điện` (`99`) > `Điểm đầu` (`97`) > `Từ trạm` (`95`) for `LINE_FROM`, prioritized `Mã thiết bị cha` (`100`) > `Mã vị trí` (`98`) > `Vị trí lắp đặt` (`95`), and enforced a **Per-Sheet 1-to-1 Target Lock** (allowing multi-column merge only on `NOTES` and `GIS_NOTES`).
+  - Defaulted `Cáp ngầm 22kV` and `Đường dây 0,4kV` routing in 22kV exports to `enabled=False` until external GPS survey paths are paired (prevents 35 false `ERR-GEO-01` rejections).
+  - Hardened `_extract_records_from_contract` control-token precedence and populated complete `source_file`/`source_sheet`/`excel_row` metadata on `snap_rejs`.
+- **100% Connected Branch Polylines (`geometry_builder.py`):**
+  - Upgraded `build_tree_ordered_polylines` with `_pole_name_variants` (prefix stripping `471/E5/85/1` → `E5/85/1` and zero-padding normalization) + `TAP_NEAREST_PARENT` fallback to connect all 25 single-pole lateral branches and prepend trunk tap-off poles onto multi-pole child branches (plus duplicate-`STT` resilience via nearest-neighbor chaining).
+- **Root-Cause Cascade Diagnosis (`geometry_builder.py`, `pmis_profiler.py`, `un_loader.py`):**
+  - Added `MultiHopSpatialIndex.resolve_coord_detailed` and grouped Pass-2 profiler reporting distinguishing `MISSING_ROOT_XY` (e.g., single missing pole `E5/38/1AA` cascading to downstream equipment) from `BROKEN_PARENT_LINK` (`0` orphan links on real SPC Raw).
+
 ## v1.2.5 — 2026-12-30 (Smart Auto-Connect Feeder Plotting & Modern ProWindow Styling)
 ### Changed & Improved
 - **Smart Auto-Connect Polyline Plotting (`Services/MapZoomService.cs`, `UI/DataViewerWindow.xaml/.cs`):** Added **`Nối:`** selector (`(Tự động nối tuyến)` / `(Chỉ vẽ điểm)` / any table column) next to `🗺 Vẽ bản đồ`; automatically detects shared EVN feeder/line columns (`Mã thiết bị cha`, `MaDuongDay`, `Đường dây/TBA`, `Vị trí lắp đặt` parent path, or repeated headerless group keys), orders poles naturally (`STT` / `Tên thiết bị`), breaks segments past 5 km to avoid outlier spiderwebs, and draws multi-color feeder lines with soft white casing beneath white-rimmed electric-blue pole markers.

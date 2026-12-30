@@ -105,7 +105,7 @@ namespace SVT_UN.UI
             InitLookupLists();
             InitMessageSpecs();
             InitCommands();
-            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.5 đã khởi tạo (Single Add-In Button, Active/Hover Tabs, Smart Map Plot & Zero-Leak Engine).");
+            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.6 đã khởi tạo (Single Add-In Button, Zero-Collision Mapping & Tap-Connected Pipeline).");
         }
 
         public static void ShowCurrent()

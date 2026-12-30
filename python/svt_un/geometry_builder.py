@@ -1,6 +1,6 @@
-"""Geometry synthesis v1.1.0: VN Lat/Lon swap, CPC backslash path cleaner, scrap warehouse detector,
-Multi-Hop Parent Coordinate Index (1..6 hops w/ cycle guard), Trụ điện -> Vị trí attribute merge,
-STTPMIS/Tree Polyline Z + Jump-Line check, Phase bitmask, Snapping/Splitting & dynamic SR + Datum transform."""
+"""Geometry synthesis v1.2.6: VN Lat/Lon swap, CPC backslash path cleaner, scrap warehouse detector,
+Multi-Hop Parent Coordinate Index (1..6 hops w/ root-cause diagnosis & cycle guard), Trụ điện -> Vị trí merge,
+STTPMIS/Tree + Tap-Connected 1-pole/N-pole Polyline Z, Phase bitmask, Snapping/Splitting & dynamic SR + Datum transform."""
 
 from __future__ import annotations
 
@@ -143,23 +143,34 @@ class MultiHopSpatialIndex:
             return self.seg_to_pole[nk]
         return None
 
-    def resolve_coord(
+    def resolve_coord_detailed(
         self,
         node_id: str = "",
         parent_id: str = "",
         parent_search_id: str = "",
         cpc_path: str = "",
         max_hops: int = 6,
-    ) -> tuple[float, float, str, str, int] | None:
-        """Return (lon, lat, root_pole_id, immediate_parent_id, hop_count) or None."""
+    ) -> dict[str, Any]:
+        """Trace coordinates across 1..max_hops parents and diagnose MISSING_ROOT_XY vs BROKEN_PARENT_LINK."""
         start_key = self._lookup_node_key(node_id)
-        immediate_parent = parent_id or parent_search_id
+        immediate_parent = str(parent_id or parent_search_id or "").strip()
+        last_missing_pole: tuple[str, str, int] | None = None
+        first_unresolved_ref = ""
 
-        # If node itself already has coords (hop 0)
+        # Hop 0: node itself
         if start_key:
             n0 = self.nodes[start_key]
             if n0["lon"] is not None and n0["lat"] is not None:
-                return (n0["lon"], n0["lat"], n0["id"], "", 0)
+                return {
+                    "status": "OK",
+                    "lon": n0["lon"],
+                    "lat": n0["lat"],
+                    "root_pole_id": n0["id"],
+                    "immediate_parent_id": "",
+                    "hops": 0,
+                }
+            if n0.get("is_pole"):
+                last_missing_pole = (n0["id"], n0.get("name", ""), 0)
 
         # Walk explicit parent pointers up to max_hops
         visited: set[str] = set()
@@ -174,17 +185,28 @@ class MultiHopSpatialIndex:
         while hops <= max_hops:
             next_key = None
             for rf in cur_refs:
-                if rf:
+                if rf and str(rf).strip():
                     cand = self._lookup_node_key(rf)
                     if cand and cand not in visited:
                         next_key = cand
                         break
+                    if not cand and not first_unresolved_ref:
+                        first_unresolved_ref = str(rf).strip()
             if not next_key:
                 break
             visited.add(next_key)
             nd = self.nodes[next_key]
             if nd["lon"] is not None and nd["lat"] is not None:
-                return (nd["lon"], nd["lat"], nd["id"], str(immediate_parent or nd["id"]).strip(), hops)
+                return {
+                    "status": "OK",
+                    "lon": nd["lon"],
+                    "lat": nd["lat"],
+                    "root_pole_id": nd["id"],
+                    "immediate_parent_id": str(immediate_parent or nd["id"]).strip(),
+                    "hops": hops,
+                }
+            if nd.get("is_pole"):
+                last_missing_pole = (nd["id"], nd.get("name", ""), hops)
             cur_refs = [nd.get("parent_id", ""), nd.get("parent_search_id", "")]
             hops += 1
 
@@ -198,13 +220,63 @@ class MultiHopSpatialIndex:
                     pk = self.path_to_node[p_norm]
                     nd = self.nodes[pk]
                     if nd["lon"] is not None and nd["lat"] is not None:
-                        return (nd["lon"], nd["lat"], nd["id"], sub[-1], max(1, len(segs) - trim))
+                        return {
+                            "status": "OK",
+                            "lon": nd["lon"],
+                            "lat": nd["lat"],
+                            "root_pole_id": nd["id"],
+                            "immediate_parent_id": sub[-1],
+                            "hops": max(1, len(segs) - trim),
+                        }
                 seg_k = norm_key(sub[-1])
                 if seg_k in self.seg_to_pole:
                     pk = self.seg_to_pole[seg_k]
                     nd = self.nodes[pk]
                     if nd["lon"] is not None and nd["lat"] is not None:
-                        return (nd["lon"], nd["lat"], nd["id"], sub[-1], max(1, len(segs) - trim))
+                        return {
+                            "status": "OK",
+                            "lon": nd["lon"],
+                            "lat": nd["lat"],
+                            "root_pole_id": nd["id"],
+                            "immediate_parent_id": sub[-1],
+                            "hops": max(1, len(segs) - trim),
+                        }
+
+        if last_missing_pole is not None:
+            rpid, rname, rhops = last_missing_pole
+            return {
+                "status": "MISSING_ROOT_XY",
+                "root_pole_id": rpid,
+                "root_pole_name": rname,
+                "hops": rhops,
+                "missing_ref": "",
+            }
+        return {
+            "status": "BROKEN_PARENT_LINK",
+            "root_pole_id": "",
+            "root_pole_name": "",
+            "hops": hops,
+            "missing_ref": first_unresolved_ref or immediate_parent,
+        }
+
+    def resolve_coord(
+        self,
+        node_id: str = "",
+        parent_id: str = "",
+        parent_search_id: str = "",
+        cpc_path: str = "",
+        max_hops: int = 6,
+    ) -> tuple[float, float, str, str, int] | None:
+        """Return (lon, lat, root_pole_id, immediate_parent_id, hop_count) or None."""
+        det = self.resolve_coord_detailed(
+            node_id=node_id,
+            parent_id=parent_id,
+            parent_search_id=parent_search_id,
+            cpc_path=cpc_path,
+            max_hops=max_hops,
+        )
+        if det["status"] == "OK":
+            return (det["lon"], det["lat"], det["root_pole_id"], det["immediate_parent_id"], det["hops"])
         return None
 
 
@@ -355,13 +427,130 @@ def _nearest_neighbor_chain(poles: list[dict[str, Any]], start_hint: str = "") -
     return ordered
 
 
+_ZERO_PAD_RE = re.compile(r"\b0+(\d+)\b")
+
+
+def _strip_leading_zeros(nk: str) -> str:
+    return _ZERO_PAD_RE.sub(r"\1", nk)
+
+
+def _pole_name_variants(raw: str, strip_slash_prefixes: bool = True) -> list[str]:
+    """Generate ordered lookup variants for EVN pole codes (e.g. '471/E5/85/08' -> ['471 e5 85 08', '471 e5 85 8', 'e5 85 8', ...])."""
+    nk = norm_key(raw)
+    if not nk:
+        return []
+    out: list[str] = []
+
+    def _add(val: str) -> None:
+        if val and val not in out:
+            out.append(val)
+        z = _strip_leading_zeros(val)
+        if z and z not in out:
+            out.append(z)
+
+    _add(nk)
+    for pref in ("tru ", "cot ", "vt ", "vi tri "):
+        if nk.startswith(pref):
+            rest = nk[len(pref):].strip()
+            if rest:
+                _add(rest)
+
+    if strip_slash_prefixes:
+        if "/" in str(raw):
+            parts = [p.strip() for p in str(raw).split("/") if p.strip()]
+            for i in range(1, len(parts)):
+                sub_nk = norm_key("/".join(parts[i:]))
+                if len(sub_nk) >= 2:
+                    _add(sub_nk)
+        toks = nk.split()
+        if len(toks) >= 2 and toks[0].isdigit():
+            _add(" ".join(toks[1:]))
+    return out
+
+
+def _find_tap_pole(
+    ln: dict[str, Any],
+    anchor_pole: dict[str, Any],
+    own_pole_ids: set[str],
+    by_feeder: dict[str, list[dict[str, Any]]],
+    poles_by_feeder_variant: dict[str, dict[str, list[dict[str, Any]]]],
+    poles_by_variant_global: dict[str, list[dict[str, Any]]],
+) -> tuple[dict[str, Any] | None, str]:
+    """Locate the parent trunk tap-off pole for a 1-pole lateral or child multi-pole branch."""
+    lid_norm = norm_key(ln.get("pmis_id") or ln.get("name"))
+    sid_norm = norm_key(ln.get("search_id") or "")
+    parent_keys: list[str] = []
+    for raw_pk in (ln.get("join_key"), ln.get("parent_search_id")):
+        pk = norm_key(raw_pk or "")
+        if pk and pk not in (lid_norm, sid_norm) and pk not in parent_keys:
+            parent_keys.append(pk)
+
+    raw_hints = ln.get("line_from_candidates") or ([ln.get("line_from")] if ln.get("line_from") else [])
+    tap_hints: list[str] = []
+    for h in raw_hints:
+        hs = str(h or "").strip()
+        if hs and hs not in tap_hints:
+            tap_hints.append(hs)
+
+    ax, ay = float(anchor_pole["lon"]), float(anchor_pole["lat"])
+
+    def _pick_nearest(pool: list[dict[str, Any]], max_m: float) -> dict[str, Any] | None:
+        best_p = None
+        best_d = max_m
+        for p in pool:
+            pid = str(p.get("pmis_id", ""))
+            if pid in own_pole_ids:
+                continue
+            d = haversine_m(ax, ay, float(p["lon"]), float(p["lat"]))
+            if 0.05 <= d <= best_d:
+                best_d = d
+                best_p = p
+        return best_p
+
+    # Priority 1: Exact/normalized tap-off pole name scoped within parent feeder
+    if parent_keys and tap_hints:
+        for hint in tap_hints:
+            for var in _pole_name_variants(hint, strip_slash_prefixes=True):
+                for pk in parent_keys:
+                    hit = _pick_nearest(poles_by_feeder_variant.get(pk, {}).get(var, []), 2500.0)
+                    if hit is not None:
+                        return hit, "TAP_NAME_PARENT"
+
+    # Priority 2: Exact/normalized tap-off pole name anywhere (handles cross-branch cascades)
+    if tap_hints:
+        for hint in tap_hints:
+            for var in _pole_name_variants(hint, strip_slash_prefixes=True):
+                hit = _pick_nearest(poles_by_variant_global.get(var, []), 2500.0)
+                if hit is not None:
+                    return hit, "TAP_NAME_GLOBAL"
+
+    # Priority 3: Nearest pole on parent feeder (e.g. generic Trạm cấp điện like 'Trạm 110kV Đà Lạt 1')
+    if parent_keys:
+        parent_pool: list[dict[str, Any]] = []
+        seen_pids: set[str] = set()
+        for pk in parent_keys:
+            for p in by_feeder.get(pk, []):
+                pid = str(p.get("pmis_id", ""))
+                if pid not in seen_pids:
+                    seen_pids.add(pid)
+                    parent_pool.append(p)
+        hit = _pick_nearest(parent_pool, 1500.0)
+        if hit is not None:
+            return hit, "TAP_NEAREST_PARENT"
+
+    return None, ""
+
+
 def build_tree_ordered_polylines(
     line_records: list[dict[str, Any]],
     pole_records: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Synthesize ordered Polyline Z from poles using STTPMIS / feeder / Mã thiết bị cha / CPC path."""
+    """Synthesize ordered Polyline Z from poles using STTPMIS/nearest-chain + parent tap-off connection."""
     valid_poles = [p for p in pole_records if p.get("lon") is not None and p.get("lat") is not None]
     by_feeder: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    poles_by_variant_global: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    poles_by_feeder_variant: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+
     for p in valid_poles:
         keys = {
             norm_key(p.get("feeder") or ""),
@@ -369,9 +558,19 @@ def build_tree_ordered_polylines(
             norm_key(p.get("join_key") or ""),
             norm_key(p.get("parent_search_id") or ""),
         }
+        p_vars: set[str] = set()
+        for nm_fld in ("name", "pmis_id", "pole_number", "search_id"):
+            val = p.get(nm_fld)
+            if val:
+                for v in _pole_name_variants(str(val), strip_slash_prefixes=False):
+                    p_vars.add(v)
+        for v in p_vars:
+            poles_by_variant_global[v].append(p)
         for k in keys:
             if k:
                 by_feeder[k].append(p)
+                for v in p_vars:
+                    poles_by_feeder_variant[k][v].append(p)
 
     resolved: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
@@ -398,21 +597,67 @@ def build_tree_ordered_polylines(
         if not candidates and len(line_records) == 1 and len(valid_poles) >= 2:
             candidates = list(valid_poles)
 
-        if len(candidates) < 2:
+        if not candidates:
             unresolved.append(ln)
             continue
 
-        with_sort = [p for p in candidates if p.get("sort_key") is not None and str(p.get("sort_key")).strip() != ""]
-        if len(with_sort) == len(candidates):
-            try:
-                ordered = sorted(
-                    candidates,
-                    key=lambda p: (float(str(p["sort_key"]).strip()), _natural_key(str(p.get("pmis_id", "")))),
-                )
-            except ValueError:
-                ordered = sorted(candidates, key=lambda p: _natural_key(str(p.get("sort_key", ""))))
+        own_ids = {str(p.get("pmis_id", "")) for p in candidates}
+        tap_connected = False
+        tap_method = ""
+        tap_pole_id = ""
+
+        if len(candidates) == 1:
+            tap_pole, tap_method = _find_tap_pole(
+                ln, candidates[0], own_ids, by_feeder, poles_by_feeder_variant, poles_by_variant_global
+            )
+            if tap_pole is None:
+                unresolved.append(ln)
+                continue
+            ordered = [tap_pole, candidates[0]]
+            tap_connected = True
+            tap_pole_id = str(tap_pole.get("pmis_id", ""))
         else:
-            ordered = _nearest_neighbor_chain(candidates, start_hint=str(ln.get("line_from") or ""))
+            sort_vals = [
+                str(p["sort_key"]).strip()
+                for p in candidates
+                if p.get("sort_key") is not None and str(p.get("sort_key")).strip() != ""
+            ]
+            # Use explicit STTPMIS ordering ONLY when every pole has a non-empty, unique STT
+            if len(sort_vals) == len(candidates) and len(set(sort_vals)) == len(candidates):
+                try:
+                    ordered = sorted(
+                        candidates,
+                        key=lambda p: (float(str(p["sort_key"]).strip()), _natural_key(str(p.get("pmis_id", "")))),
+                    )
+                except ValueError:
+                    ordered = sorted(candidates, key=lambda p: _natural_key(str(p.get("sort_key", ""))))
+            else:
+                ordered = _nearest_neighbor_chain(candidates, start_hint=str(ln.get("line_from") or ""))
+
+            # Connect multi-pole child branch to its parent feeder tap-off pole when available
+            parent_has_poles = any(
+                k and k not in (lid_norm, sid_norm) and k in by_feeder
+                for k in (norm_key(ln.get("join_key") or ""), norm_key(ln.get("parent_search_id") or ""))
+            )
+            if parent_has_poles:
+                tap_pole, tap_method = _find_tap_pole(
+                    ln, ordered[0], own_ids, by_feeder, poles_by_feeder_variant, poles_by_variant_global
+                )
+                if tap_pole is None:
+                    tap_pole, tap_method = _find_tap_pole(
+                        ln, ordered[-1], own_ids, by_feeder, poles_by_feeder_variant, poles_by_variant_global
+                    )
+                if tap_pole is not None:
+                    tx, ty = float(tap_pole["lon"]), float(tap_pole["lat"])
+                    d_start = haversine_m(tx, ty, float(ordered[0]["lon"]), float(ordered[0]["lat"]))
+                    d_end = haversine_m(tx, ty, float(ordered[-1]["lon"]), float(ordered[-1]["lat"]))
+                    if d_end < d_start * 0.5:
+                        ordered = list(reversed(ordered))
+                        d_start = d_end
+                    if 0.05 <= d_start <= 2000.0:
+                        ordered = [tap_pole] + ordered
+                        tap_connected = True
+                        tap_pole_id = str(tap_pole.get("pmis_id", ""))
 
         deduped: list[tuple[float, float]] = []
         for p in ordered:
@@ -437,6 +682,9 @@ def build_tree_ordered_polylines(
         lcopy["ordered_pole_ids"] = [str(p.get("pmis_id", "")) for p in ordered]
         lcopy["geom_length_m"] = geom_len_m
         lcopy["jump_line"] = jump_line
+        lcopy["tap_connected"] = tap_connected
+        lcopy["tap_method"] = tap_method
+        lcopy["tap_pole_id"] = tap_pole_id
         resolved.append(lcopy)
 
     return resolved, unresolved

@@ -142,7 +142,7 @@ def write_rejected_rows_xlsx(
             s_key.append(row_vals)
         elif code == "ERR-DOM-02" or "kho" in rl or "thu hồi" in rl or "nhập sai" in rl:
             s_dom.append(row_vals)
-        elif "thiếu x/y" in rl or "không join được" in rl or "không đủ" in rl or "thiếu tọa độ" in rl or "nonlatlong" in rl:
+        elif "thiếu x/y" in rl or "thiếu tọa độ gốc" in rl or "đứt khóa cha" in rl or "không join được" in rl or "không đủ" in rl or "thiếu tọa độ" in rl or "nonlatlong" in rl:
             s_noll.append(row_vals)
         elif code == "ERR-GEO-01":
             s_oob.append(row_vals)
@@ -183,10 +183,14 @@ def profile_pmis(
             "issues": [],
             "rejected_count": 0,
             "physical_ledger": [],
+            "root_cause_summary": [],
+            "broken_parent_count": 0,
             "summary": {
                 "file_count": 0, "sheet_count": 0, "physical_rows": 0, "total_rows": 0,
                 "footer_rows": 0, "blank_rows": 0, "direct_xy_rows": 0, "auto_join_rows": 0,
-                "line_rows": 0, "error_count": 0, "warn_count": 0, "all_ledgers_ok": True,
+                "line_rows": 0, "error_count": 0, "warn_count": 0,
+                "root_missing_xy_poles": 0, "cascaded_missing_xy_count": 0, "broken_parent_count": 0,
+                "all_ledgers_ok": True,
             },
         }
 
@@ -247,9 +251,11 @@ def profile_pmis(
                 st_val = rvals[status_idx] if status_idx is not None and status_idx < len(rvals) else ""
                 nm_val = rvals[name_idx] if name_idx is not None and name_idx < len(rvals) else ""
                 raw_preview = " | ".join(v for v in rvals[:5] if v)[:120]
+                row_is_scrap = is_warehouse_scrap_path(par_val) or is_warehouse_scrap_path(nm_val)
+                row_prior_rej = row_is_scrap
 
                 # Scrap warehouse check (e.g., CPC 'Kho thiết bị nhập sai (xoá)\Kho\Kho thu hồi')
-                if is_warehouse_scrap_path(par_val) or is_warehouse_scrap_path(nm_val):
+                if row_is_scrap:
                     sh_scrap += 1
                     scrap_total += 1
                     sh_rej += 1
@@ -267,6 +273,7 @@ def profile_pmis(
                 # Primary key check
                 if is_check_pk:
                     if not pk_val:
+                        row_prior_rej = True
                         sh_missing_pk += 1
                         missing_key_total += 1
                         error_count += 1
@@ -280,6 +287,7 @@ def profile_pmis(
                     else:
                         seen_keys[pk_val] += 1
                         if seen_keys[pk_val] == 2:
+                            row_prior_rej = True
                             sh_dup_pk += 1
                             dup_key_total += 1
                             error_count += 1
@@ -338,11 +346,11 @@ def profile_pmis(
                     pending_join_refs.append({
                         "file_name": fname, "sheet_name": sname, "excel_row": excel_row,
                         "pmis_id": pk_val, "parent_id": par_val, "parent_search_id": psid_val,
-                        "raw_preview": raw_preview,
+                        "raw_preview": raw_preview, "is_scrap": row_is_scrap, "skip_rej": row_prior_rej,
                     })
 
-                # Register node for Multi-Hop spatial lookup (always index poles; skip huge non-pole accessory sheets > 20k rows)
-                if pk_val and not is_ref_sheet and (lon is not None or par_val or psid_val) and (is_pole or ledger["data_rows"] <= 20000):
+                # Register node for Multi-Hop spatial lookup (always index poles incl. blank X/Y so cascade diagnosis works!)
+                if pk_val and not is_ref_sheet and (is_pole or lon is not None or par_val or psid_val) and (is_pole or ledger["data_rows"] <= 20000):
                     spatial_idx.register_node(
                         node_id=pk_val,
                         lon=lon,
@@ -425,21 +433,24 @@ def profile_pmis(
         except Exception as exc:
             emit_log("ERROR", "ERR-SCHEMA-01", "Profiler", f"Không mở được {f.name}: {exc}")
 
-    # Pass 2: Resolve Multi-Hop Parent Coordinates (1..6 hops!)
+    # Pass 2: Resolve Multi-Hop Parent Coordinates (1..6 hops!) + Root-Cause Cascade Grouping
     emit_progress(82, "PMIS Profiler", "Đang giải cây tọa độ đa tầng (Multi-Hop Parent Join)...")
     by_key = {s["key"]: s for s in sheet_summaries}
     hop_stats: Counter[str] = Counter()
     joined_ok_total = joined_miss_total = 0
+    root_missing_xy_cascades: dict[str, dict[str, Any]] = {}
+    broken_parent_links: list[dict[str, Any]] = []
+
     for item in pending_join_refs:
-        hit = spatial_idx.resolve_coord(
+        det = spatial_idx.resolve_coord_detailed(
             node_id=item["pmis_id"],
             parent_id=item["parent_id"],
             parent_search_id=item["parent_search_id"],
             cpc_path=item["parent_id"] if "\\" in item["parent_id"] else "",
         )
         sref = by_key.get(f"{item['file_name']} :: {item['sheet_name']}")
-        if hit:
-            _, _, _, _, hops = hit
+        if det["status"] == "OK":
+            hops = int(det["hops"])
             hop_stats[f"hop_{hops}"] += 1
             joined_ok_total += 1
             warn_count += 1
@@ -449,6 +460,62 @@ def profile_pmis(
             joined_miss_total += 1
             if sref:
                 sref["joined_miss_count"] += 1
+            if not item.get("is_scrap"):
+                if det["status"] == "MISSING_ROOT_XY":
+                    rpid = str(det.get("root_pole_id", ""))
+                    rname = str(det.get("root_pole_name", ""))
+                    grp = root_missing_xy_cascades.setdefault(
+                        rpid,
+                        {"root_pole_id": rpid, "root_pole_name": rname, "cascaded_count": 0, "by_sheet": Counter()},
+                    )
+                    grp["cascaded_count"] += 1
+                    grp["by_sheet"][item["sheet_name"]] += 1
+                    reason = f"Thiếu tọa độ gốc: Vị trí cha '{rname or rpid}' ({rpid}) thiếu X/Y ({det['hops']} tầng)."
+                else:
+                    broken_parent_links.append(item)
+                    mref = str(det.get("missing_ref") or item["parent_id"] or "")
+                    reason = f"Đứt khóa cha: không tìm thấy '{mref}' trong cây PMIS — không join được tọa độ."
+
+                if not item.get("skip_rej"):
+                    error_count += 1
+                    if sref:
+                        sref["rejected_count"] += 1
+                        sref["valid_count"] = max(0, sref["data_rows"] - sref["rejected_count"])
+                    if len(rejected_rows) < 50000:
+                        rejected_rows.append({
+                            "code": "ERR-GEO-01", "severity": "ERROR", "file_name": item["file_name"], "sheet_name": item["sheet_name"],
+                            "excel_row": item["excel_row"], "pmis_id": item["pmis_id"], "reason": reason,
+                            "raw_preview": item.get("raw_preview", ""),
+                        })
+
+    root_cause_summary = sorted(
+        [
+            {
+                "root_pole_id": v["root_pole_id"],
+                "root_pole_name": v["root_pole_name"],
+                "cascaded_count": v["cascaded_count"],
+                "by_sheet": dict(v["by_sheet"]),
+            }
+            for v in root_missing_xy_cascades.values()
+        ],
+        key=lambda x: -x["cascaded_count"],
+    )
+    for rc in root_cause_summary[:10]:
+        sheets_txt = ", ".join(f"{k} ({n})" for k, n in rc["by_sheet"].items())
+        issues.append({
+            "code": "ERR-GEO-01", "severity": "ERROR",
+            "title": f"Nguyên nhân gốc: Vị trí {rc['root_pole_name'] or rc['root_pole_id']} ({rc['root_pole_id']}) thiếu X/Y → kéo theo {rc['cascaded_count']} thiết bị",
+            "detail": f"Chỉ cần bổ sung X/Y cho 1 vị trí gốc này sẽ khôi phục: {sheets_txt}.",
+            "badge_bg": "#FEE2E2", "badge_fg": "#991B1B", "zoom": None,
+        })
+    if broken_parent_links:
+        sample_bp = ", ".join(f"{x['sheet_name']}::{x['pmis_id'] or x['excel_row']}" for x in broken_parent_links[:4])
+        issues.append({
+            "code": "ERR-GEO-01", "severity": "ERROR",
+            "title": f"Đứt khóa cha (Orphan): {len(broken_parent_links)} thiết bị không tìm thấy cha trong cây PMIS",
+            "detail": f"Ví dụ: {sample_bp}. Đã xuất danh sách vào 01_THIEU_TOA_DO_ListNonLatLong.",
+            "badge_bg": "#FEE2E2", "badge_fg": "#991B1B", "zoom": None,
+        })
 
     for s in sheet_summaries:
         if s["joined_ok_count"] > 0 or s["joined_miss_count"] > 0:
@@ -464,12 +531,13 @@ def profile_pmis(
     if rejected_xlsx_path and (rejected_rows or sheet_summaries):
         rej_path_out = write_rejected_rows_xlsx(rejected_rows, rejected_xlsx_path, ledger_rows=sheet_summaries)
 
+    cascaded_missing_xy_total = sum(rc["cascaded_count"] for rc in root_cause_summary)
     emit_progress(100, "PMIS Profiler", "Hoàn tất kiểm định Zero-Leak.")
     emit_log(
         "PASS" if (error_count == 0 and all_ledgers_ok) else "WARN",
         "PASS-CRS-01" if error_count == 0 else "ERR-GEO-01",
         "Profiler",
-        f"Quét {len(files)} file ({len(sheet_summaries)} sheet) · Vật lý={total_physical:,} | Dữ liệu={total_rows:,} | Footer/WM={total_footer} | Multi-Hop={dict(hop_stats)} | Lỗi={error_count} | Ledger100%={all_ledgers_ok}.",
+        f"Quét {len(files)} file ({len(sheet_summaries)} sheet) · Vật lý={total_physical:,} | Dữ liệu={total_rows:,} | Footer/WM={total_footer} | Multi-Hop={dict(hop_stats)} | Cột gốc thiếu X/Y={len(root_cause_summary)} (kéo theo {cascaded_missing_xy_total}) | Đứt khóa cha={len(broken_parent_links)} | Lỗi={error_count} | Ledger100%={all_ledgers_ok}.",
     )
 
     return {
@@ -482,6 +550,8 @@ def profile_pmis(
         "bounds_used": bounds,
         "pole_index_size": len(spatial_idx.nodes),
         "hop_stats": dict(hop_stats),
+        "root_cause_summary": root_cause_summary,
+        "broken_parent_count": len(broken_parent_links),
         "summary": {
             "file_count": len(files),
             "sheet_count": len(sheet_summaries),
@@ -499,6 +569,9 @@ def profile_pmis(
             "missing_key_count": missing_key_total,
             "dup_key_count": dup_key_total,
             "missing_xy_count": sum(s["missing_xy_count"] for s in sheet_summaries),
+            "root_missing_xy_poles": len(root_cause_summary),
+            "cascaded_missing_xy_count": cascaded_missing_xy_total,
+            "broken_parent_count": len(broken_parent_links),
             "scrap_count": scrap_total,
             "non_op_count": non_op_total,
             "joined_ok_count": joined_ok_total,

@@ -1,9 +1,9 @@
-"""3-Gate Safe Idempotent UN Loader v1.2.2:
+"""3-Gate Safe Idempotent UN Loader v1.2.6:
 - Streaming Zero-Leak reader (ws.reset_dimensions + EVN-ICT footer stripping + Level-1 physical ledger)
 - 1->2 Split (SPLIT_ASSEMBLY_JUNCTION -> ElectricAssembly + internal ElectricJunction _BUS)
 - N->1 Merge (MERGE_INTO:StructureJunction -> 'Trụ điện 22kV' merged into 'Vị trí 22kV')
 - Non-Spatial Object Table loading (StructureJunctionObject / ElectricJunctionObject / EdgeObject)
-- MultiHopSpatialIndex (1..6 hops), PHASESNORMAL bitmask, Snap/Split, Auto-Terminals (FROM/TODEVICETERMINAL)
+- MultiHopSpatialIndex (1..6 hops w/ root-cause diagnosis), PHASESNORMAL bitmask, Tap-Connected Polylines, Snap/Split, Auto-Terminals
 - Anti-Stacking Radial Offset + JUNCTION_JUNCTION_CONNECTIVITY Associations CSV
 - Network Rules Pre-Check + Auto-Disable Topology before Bulk COMMIT
 - Retire Lifecycle handling (LOAD_WITH_STATUS / QUARANTINE_SKIP / DELETE_RETIRED reverse-order)
@@ -245,7 +245,7 @@ def _extract_records_from_contract(
                     "attrs": {},
                     "lon": None, "lat": None, "pmis_id": "", "join_key": "",
                     "search_id": "", "parent_search_id": "", "sort_key": None,
-                    "line_from": "", "line_to": "", "feeder": "", "name": "",
+                    "line_from": "", "line_from_candidates": [], "line_to": "", "feeder": "", "name": "",
                 }
                 x_raw = y_raw = xy_str = None
                 domain_bad = None
@@ -265,7 +265,11 @@ def _extract_records_from_contract(
                     elif tu == "SHAPE@XY_STR":
                         xy_str = val
                     elif tu == "JOIN_KEY:MA_VITRI":
-                        rec["join_key"] = val
+                        sval = val.strip()
+                        if sval:
+                            nsc = norm_key(scol)
+                            if nsc in ("ma thiet bi cha", "ma vi tri", "ma_vitri") or not rec["join_key"] or "\\" in sval:
+                                rec["join_key"] = sval
                     elif tu == "SEARCH_ID":
                         rec["search_id"] = val
                     elif tu == "PARENT_SEARCH_ID":
@@ -273,12 +277,18 @@ def _extract_records_from_contract(
                     elif tu == "SORT_KEY:STTPMIS":
                         rec["sort_key"] = val
                     elif tu == "LINE_FROM":
-                        rec["line_from"] = val
+                        sval = val.strip()
+                        if sval:
+                            nsc = norm_key(scol)
+                            prio = 0 if nsc == "tram cap dien" else (1 if nsc == "diem dau" else 2)
+                            rec["line_from_candidates"].append((prio, sval))
                     elif tu == "LINE_TO":
                         rec["line_to"] = val
                     elif tu == "PMIS_ID":
-                        rec["pmis_id"] = val.strip()
-                        rec["attrs"]["PMIS_ID"] = val.strip()
+                        sval = val.strip()
+                        if sval and (not rec["pmis_id"] or norm_key(scol) in ("ma thiet bi", "ma doi tuong", "pmis id", "mapmis")):
+                            rec["pmis_id"] = sval
+                            rec["attrs"]["PMIS_ID"] = sval
                     else:
                         if tu == "NOTES" and not rec["name"]:
                             rec["name"] = val
@@ -313,6 +323,14 @@ def _extract_records_from_contract(
                                         rec["attrs"][fname] = sval[:max_len] if max_len > 0 else coerced
                             elif coerced is not None or fname not in rec["attrs"]:
                                 rec["attrs"][fname] = coerced
+
+                if rec["line_from_candidates"]:
+                    ordered_lf: list[str] = []
+                    for _, lfv in sorted(rec["line_from_candidates"], key=lambda x: x[0]):
+                        if lfv not in ordered_lf:
+                            ordered_lf.append(lfv)
+                    rec["line_from_candidates"] = ordered_lf
+                    rec["line_from"] = ordered_lf[0]
 
                 for fh in ("MA_DUONGDAY", "Mã đường dây", "Mã đườn dây", "Tuyến", "Đường dây"):
                     if fh in col_to_idx and col_to_idx[fh] < len(rvals) and rvals[col_to_idx[fh]]:
@@ -755,6 +773,13 @@ def run_un_load(
     if not update_attributes_only:
         for p in poles_all:
             if p.get("lon") is None or p.get("lat") is None:
+                spatial_idx.register_node(
+                    node_id=p["pmis_id"], lon=None, lat=None,
+                    parent_id=p.get("join_key", ""), search_id=p.get("search_id", ""),
+                    parent_search_id=p.get("parent_search_id", ""),
+                    cpc_path=p.get("join_key", "") if "\\" in p.get("join_key", "") else "",
+                    name=p.get("name", ""), is_pole=True, sheet_name=p.get("source_sheet", ""),
+                )
                 rejected_rows.append({
                     "code": "ERR-GEO-01", "severity": "ERROR", "file_name": p["source_file"], "sheet_name": p["source_sheet"],
                     "excel_row": p["excel_row"], "pmis_id": p["pmis_id"], "reason": "Cột thiếu tọa độ X/Y (ListNonLatLong).",
@@ -835,10 +860,22 @@ def run_un_load(
                 if u.get("is_split_child"):
                     split_extra_points = max(0, split_extra_points - 1)
                     continue
+                diag = spatial_idx.resolve_coord_detailed(
+                    node_id=str(u.get("pmis_id", "")),
+                    parent_id=str(u.get("join_key", "")),
+                    parent_search_id=str(u.get("parent_search_id", "")),
+                    cpc_path=str(u.get("join_key", "")) if "\\" in str(u.get("join_key", "")) else "",
+                )
+                if diag["status"] == "MISSING_ROOT_XY":
+                    rpid = diag.get("root_pole_id", "")
+                    rname = diag.get("root_pole_name", "")
+                    reason = f"Thiếu tọa độ gốc: Vị trí cha '{rname or rpid}' ({rpid}) thiếu X/Y ({diag['hops']} tầng)."
+                else:
+                    mref = diag.get("missing_ref") or u.get("join_key", "")
+                    reason = f"Đứt khóa cha: không tìm thấy '{mref}' trong cây PMIS — không join được tọa độ."
                 rejected_rows.append({
                     "code": "ERR-GEO-01", "severity": "ERROR", "file_name": u["source_file"], "sheet_name": u["source_sheet"],
-                    "excel_row": u["excel_row"], "pmis_id": u["pmis_id"],
-                    "reason": f"Thiếu X/Y và không Join được qua chuỗi cha (parent='{u.get('join_key','')}').",
+                    "excel_row": u["excel_row"], "pmis_id": u["pmis_id"], "reason": reason,
                 })
             valid_eq: list[dict[str, Any]] = []
             for eq in resolved:
@@ -861,6 +898,9 @@ def run_un_load(
 
         if "ElectricLine" in recs_by_class:
             res_lines, unres_lines = build_tree_ordered_polylines(recs_by_class["ElectricLine"], poles_for_lines)
+            tap_cnt = sum(1 for ln in res_lines if ln.get("tap_connected"))
+            if tap_cnt > 0:
+                emit_log("INFO", "INF-INIT-00", "LineTap", f"Đã tự động đấu nối {tap_cnt} nhánh rẽ vào cột rẽ nhánh trên tuyến cha.")
             for ul in unres_lines:
                 rejected_rows.append({
                     "code": "ERR-GEO-01", "severity": "ERROR", "file_name": ul["source_file"], "sheet_name": ul["source_sheet"],
@@ -898,11 +938,15 @@ def run_un_load(
         pt_by_id = {pt["pmis_id"]: pt for pt in snapped_pts}
         rejected_pid = {r["pmis_id"] for r in snap_rejs}
         for sr in snap_rejs:
-            if pt_by_id.get(sr["pmis_id"], {}).get("is_split_child"):
+            src_pt = pt_by_id.get(sr["pmis_id"], {})
+            if src_pt.get("is_split_child"):
                 split_extra_points = max(0, split_extra_points - 1)
                 continue
             rejected_rows.append({
-                "code": sr["code"], "severity": "ERROR", "file_name": "", "sheet_name": "", "excel_row": "",
+                "code": sr["code"], "severity": "ERROR",
+                "file_name": src_pt.get("source_file", ""),
+                "sheet_name": src_pt.get("source_sheet", ""),
+                "excel_row": src_pt.get("excel_row", ""),
                 "pmis_id": sr["pmis_id"], "reason": sr["detail"],
             })
         valid_pts = [pt for pt in snapped_pts if pt["pmis_id"] not in rejected_pid]

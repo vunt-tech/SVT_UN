@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ArcGIS defaultAssembly="SVT_UN.dll" defaultNamespace="SVT_UN" xmlns="http://schemas.esri.com/DADF/Registry" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://schemas.esri.com/DADF/Registry Registry.xsd">
-  <AddInInfo id="{6d2e4c81-9f3a-4b7e-8c12-5a7f90e1b2c3}" version="1.2.5" desktopVersion="3.6">
+  <AddInInfo id="{6d2e4c81-9f3a-4b7e-8c12-5a7f90e1b2c3}" version="1.2.6" desktopVersion="3.6">
     <Name>SVT_UN</Name>
     <Description>Bộ công cụ chuẩn hóa, xem trực tiếp SQL/Excel (ProWindow) và nạp dữ liệu Excel PMIS thẳng vào ArcGIS Utility Network.</Description>
     <Author>Sun Viet Technology</Author>

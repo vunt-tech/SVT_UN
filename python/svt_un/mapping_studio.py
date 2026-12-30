@@ -1,4 +1,4 @@
-"""Mapping Studio v1.1.0: Full 23-sheet SPC Raw + EVN-ICT 25-core + CPC + NPT fuzzy matcher,
+"""Mapping Studio v1.2.6: Zero-collision 23-sheet SPC Raw + EVN-ICT 25-core + CPC + NPT matcher,
 Excel Contract Dropdowns & tamper-evident SHA-256 Approval Hash."""
 
 from __future__ import annotations
@@ -21,7 +21,9 @@ FIELD_ALIAS_RULES: list[tuple[list[str], str, int, str]] = [
     (["ma thiet bi", "ma doi tuong", "pmis id", "mapmis", "ma cot dien", "id thiet bi"], "PMIS_ID", 100, "Khóa định danh UPSERT"),
     (["ma duong day", "ma duon day", "maduongday", "ma dz"], "PMIS_ID", 98, "Khóa tuyến (bắt cả lỗi chính tả 'Mã đườn dây')"),
     (["ma tram"], "ASSETID", 96, "Mã trạm biến áp / Assembly"),
-    (["ma thiet bi cha", "vi tri lap dat", "ma vi tri", "ma_vitri"], "JOIN_KEY:MA_VITRI", 98, "Khóa Multi-Hop Parent Join"),
+    (["ma thiet bi cha"], "JOIN_KEY:MA_VITRI", 100, "Khóa Multi-Hop Parent Join (EVN-ICT)"),
+    (["ma vi tri", "ma_vitri"], "JOIN_KEY:MA_VITRI", 98, "Khóa vị trí (Multi-Hop)"),
+    (["vi tri lap dat"], "JOIN_KEY:MA_VITRI", 95, "Khóa vị trí lắp đặt (CPC fallback)"),
     (["ma tim kiem thiet bi"], "SEARCH_ID", 98, "Mã tìm kiếm thiết bị (alias Multi-Hop)"),
     (["ma tim kiem cha"], "PARENT_SEARCH_ID", 98, "Mã tìm kiếm cha (alias Multi-Hop)"),
     (["thiet bi cong trinh", "ten thiet bi", "ten vi tri", "ten cot dien", "ten duong day", "ten doi tuong"], "NOTES", 95, "Tên thiết bị / vị trí"),
@@ -33,25 +35,54 @@ FIELD_ALIAS_RULES: list[tuple[list[str], str, int, str]] = [
     (["toa do x", "x", "lon", "long", "longitude", "kinh do", "kinh do doi tuong"], "SHAPE@X", 100, "Kinh độ / X (tự Project)"),
     (["toa do y", "y", "lat", "latitude", "vi do", "vi do doi tuong"], "SHAPE@Y", 100, "Vĩ độ / Y (tự Project)"),
     (["toa do", "coord", "coordinates"], "SHAPE@XY_STR", 97, "Chuỗi gộp Lat/Lon (tự hoán đổi)"),
-    (["diem dau", "tu tram"], "LINE_FROM", 96, "Điểm đầu tuyến Polyline Z"),
+    (["tram cap dien"], "LINE_FROM", 99, "Trạm / Cột rẽ nhánh đầu tuyến"),
+    (["diem dau"], "LINE_FROM", 97, "Điểm đầu tuyến Polyline Z"),
+    (["tu tram"], "LINE_FROM", 95, "Từ trạm (dự phòng điểm đầu)"),
     (["diem cuoi", "den tram"], "LINE_TO", 96, "Điểm cuối tuyến Polyline Z"),
     (["chieu cao", "height"], "HEIGHT", 98, "Chiều cao cột (m)"),
     (["so mach di chung", "so mach", "so mach day dan", "circuits"], "CIRCUITS", 96, "Số mạch"),
     (["cong dung", "cong dung cot"], "POLE_USE", 95, "Domain UN_Str_PoleUse"),
-    (["loai cot", "kieu cot"], "POLE_CATEGORY", 94, "Domain UN_Str_PoleCategory"),
+    (["loai cot", "kieu cot"], "POLE_CATEGORY", 95, "Domain UN_Str_PoleCategory"),
     (["cong suat", "tong cong suat", "rated power"], "RATED_POWER_KVA", 98, "Công suất định mức (kVA)"),
     (["to dau day", "vector group"], "VECTOR_GROUP", 97, "Tổ đấu dây MBA"),
     (["pha lap dat", "so pha", "phase"], "PHASESNORMAL", 96, "Bitmask pha (A=4, B=2, C=1, ABC=7)"),
     (["i dinh muc", "dong dien dinh muc", "dong dinh muc"], "RATED_CURRENT", 96, "Dòng định mức (A)"),
     (["i cat ngan mach", "dong cat ngan mach"], "SHORT_CIRCUIT_I", 95, "Dòng cắt ngắn mạch"),
+    (["u dinh muc", "u lam viec", "dien ap dinh muc", "dien ap lam viec lon nhat"], "NOMINALVOLTAGE", 96, "Điện áp định mức / làm việc"),
     (["dien ap van hanh", "dien ap lam viec", "hieu dien the", "cap dien ap", "dien ap", "dien ap mba"], "NOMINALVOLTAGE", 95, "Cấp điện áp"),
     (["tong chieu dai", "chieu dai"], "LINE_LENGTH_M", 95, "Chiều dài tham chiếu (m)"),
     (["hang san xuat", "nha san xuat"], "MANUFACTURER", 96, "Hãng sản xuất"),
     (["so huu", "ownership"], "OWNERSHIP", 95, "Domain UN_Shared_Ownership"),
     (["tinh trang van hanh", "trang thai"], "LIFECYCLESTATUS", 95, "Trạng thái vận hành"),
-    (["ngay van hanh", "ngay lap dat"], "INSTALLDATE", 95, "Ngày vận hành / lắp đặt"),
+    (["ngay van hanh"], "INSTALLDATE", 96, "Ngày vận hành"),
+    (["ngay lap dat"], "INSTALLDATE", 95, "Ngày lắp đặt"),
     (["ghi chu", "notes"], "NOTES", 95, "Ghi chú nghiệp vụ"),
 ]
+
+# Control & identity tokens must NEVER match by fuzzy similarity (prevents 'Loại thiết bị' -> 'PMIS_ID', etc.)
+EXACT_ONLY_TARGETS = {
+    "PMIS_ID",
+    "JOIN_KEY:MA_VITRI",
+    "SEARCH_ID",
+    "PARENT_SEARCH_ID",
+    "SORT_KEY:STTPMIS",
+    "SHAPE@X",
+    "SHAPE@Y",
+    "SHAPE@XY_STR",
+    "LINE_FROM",
+    "LINE_TO",
+}
+
+FUZZY_BLOCKED_SOURCE_KEYS = {
+    "loai thiet bi",
+    "nam san xuat",
+    "nuoc san xuat",
+    "ngay san xuat",
+    "ngay sua doi",
+    "ngay chinh sua",
+    "thiet bi cong trinh cha",
+    "vi tri lap dat",
+}
 
 TERMINAL_BY_SHEET = [
     ("mba", "2wXFR"),
@@ -95,6 +126,9 @@ def suggest_sheet_routing(sheet_name: str, coord_strategy: str) -> tuple[str, st
         return ("NON_SPATIAL_SKIP", "0", "0", "", False)
     if any(k in ns for k in ("cot", "vi tri", "pole", "mong")) and "xuat tuyen" not in ns:
         return ("StructureJunction", "101", "1", "", True)
+    # Cáp ngầm & Đường dây 0,4kV trong export 22kV không đủ ≥2 đỉnh cột; mặc định tắt để tránh báo lỗi ERR-GEO-01 giả
+    if ("cap ngam" in ns and "dau cap" not in ns) or ("duong day" in ns and any(k in ns for k in ("0 4kv", "04kv", "ha the"))):
+        return ("ElectricLine", "201", "1", "", False)
     if any(k in ns for k in ("dz", "duong day", "cap ngam")) or "Polyline" in coord_strategy:
         return ("ElectricLine", "201", "1", "", True)
     if "tba" in ns or "tram" in ns:
@@ -122,8 +156,13 @@ def suggest_field_mapping(
             else:
                 return (target, conf, note)
 
+    if nk in FUZZY_BLOCKED_SOURCE_KEYS:
+        return ("IGNORE", 35, "Giữ lại tham chiếu / gom NOTES nếu cần")
+
     best_target, best_score, best_note = "IGNORE", 0.0, "Không khớp tự động — đưa vào NOTES hoặc bỏ qua"
     for aliases, target, _, note in FIELD_ALIAS_RULES:
+        if target in EXACT_ONLY_TARGETS:
+            continue
         for al in aliases:
             seq = difflib.SequenceMatcher(None, nk, al).ratio()
             jac = _token_jaccard(nk, al)
@@ -143,6 +182,8 @@ def suggest_field_mapping(
     if target_fields:
         best_f, best_fs = "", 0.0
         for tf in target_fields:
+            if tf.upper() in EXACT_ONLY_TARGETS:
+                continue
             ntf = norm_key(tf.replace("_", " "))
             r = difflib.SequenceMatcher(None, nk, ntf).ratio()
             if r > best_fs:
@@ -186,9 +227,10 @@ def propose_mapping(
             "enabled": enabled,
         })
         tgt_fields = [f["name"] for f in cls_info.get("fields", [])] if cls_info else None
+        sheet_rows: list[dict[str, Any]] = []
         for col in sh.get("headers", []):
             tgt_f, conf, note = suggest_field_mapping(col, tgt_fields)
-            field_mappings.append({
+            sheet_rows.append({
                 "source_sheet": skey,
                 "source_column": col,
                 "target_un_field": tgt_f,
@@ -196,6 +238,26 @@ def propose_mapping(
                 "confidence_pct": conf,
                 "approved": False,
             })
+
+        # Per-sheet 1-to-1 target lock: only NOTES and GIS_NOTES allow multi-column concatenation
+        by_tgt: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+        for idx_r, fm in enumerate(sheet_rows):
+            tu = str(fm.get("target_un_field", "IGNORE")).strip().upper()
+            if tu in ("IGNORE", "NOTES", "GIS_NOTES", ""):
+                continue
+            by_tgt.setdefault(tu, []).append((idx_r, fm))
+        for tu, grp in by_tgt.items():
+            if len(grp) < 2:
+                continue
+            _, winner = max(grp, key=lambda pair: (int(pair[1].get("confidence_pct", 0)), -pair[0]))
+            for _, loser in grp:
+                if loser is winner:
+                    continue
+                loser["target_un_field"] = "IGNORE"
+                loser["transform_or_domain"] = f"Bỏ trùng đích {winner['target_un_field']} (ưu tiên '{winner['source_column']}')"
+                loser["confidence_pct"] = min(int(loser.get("confidence_pct", 0)), 40)
+
+        field_mappings.extend(sheet_rows)
 
     contract: dict[str, Any] = {
         "target_workspace": "",
