@@ -120,6 +120,193 @@
       <Setter Property="FontSize" Value="10.5"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="FilterTogglePill" TargetType="RadioButton">
+      <Setter Property="Background" Value="#F1F5F9"/>
+      <Setter Property="Foreground" Value="#334155"/>
+      <Setter Property="Padding" Value="8,2"/>
+      <Setter Property="Margin" Value="0,0,3,0"/>
+      <Setter Property="FontSize" Value="10.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsMouseOver" Value="True"/>
+                  <Condition Property="IsChecked" Value="False"/>
+                </MultiTrigger.Conditions>
+                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0"/>
+                <Setter Property="Foreground" Value="#0F172A"/>
+              </MultiTrigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource BrandBlue}"/>
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="WorkflowTabControl" TargetType="TabControl">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabControl">
+            <Grid KeyboardNavigation.TabNavigation="Local">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1" Padding="4,4,4,0">
+                <TabPanel x:Name="HeaderPanel" IsItemsHost="True" Panel.ZIndex="1" KeyboardNavigation.TabIndex="1"/>
+              </Border>
+              <Border Grid.Row="1" Background="#F4F6F9" Padding="4,4,4,0">
+                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+              </Border>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="WorkflowTabItem" TargetType="TabItem">
+      <Setter Property="Foreground" Value="#475569"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="7,6,7,5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Grid Margin="0,0,2,0">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="3"/>
+              </Grid.RowDefinitions>
+              <Border x:Name="TabBd" Grid.RowSpan="2" Background="Transparent" BorderBrush="Transparent"
+                      BorderThickness="1,1,1,0" CornerRadius="5,5,0,0" Padding="{TemplateBinding Padding}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,2">
+                  <Ellipse x:Name="ActiveDot" Width="5" Height="5" Fill="{StaticResource BrandBlue}" Margin="0,0,4,0" Visibility="Collapsed" VerticalAlignment="Center"/>
+                  <ContentPresenter x:Name="ContentSite" ContentSource="Header" VerticalAlignment="Center" HorizontalAlignment="Center" RecognizesAccessKey="True"/>
+                </StackPanel>
+              </Border>
+              <Border x:Name="Indicator" Grid.Row="1" Height="3" CornerRadius="2,2,0,0" Background="Transparent" VerticalAlignment="Bottom"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsMouseOver" Value="True"/>
+                  <Condition Property="IsSelected" Value="False"/>
+                </MultiTrigger.Conditions>
+                <Setter TargetName="TabBd" Property="Background" Value="#EFF6FF"/>
+                <Setter TargetName="Indicator" Property="Background" Value="#93C5FD"/>
+                <Setter Property="Foreground" Value="#1E40AF"/>
+              </MultiTrigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="TabBd" Property="Background" Value="#DBEAFE"/>
+                <Setter TargetName="TabBd" Property="BorderBrush" Value="#93C5FD"/>
+                <Setter TargetName="Indicator" Property="Background" Value="{StaticResource BrandBlue}"/>
+                <Setter TargetName="ActiveDot" Property="Visibility" Value="Visible"/>
+                <Setter Property="Foreground" Value="{StaticResource BrandBlue}"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="Panel.ZIndex" Value="10"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="ConsoleTabControl" TargetType="TabControl">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabControl">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2,4,0">
+                <TabPanel IsItemsHost="True" Panel.ZIndex="1"/>
+              </Border>
+              <ContentPresenter Grid.Row="1" ContentSource="SelectedContent"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="ConsoleTabItem" TargetType="TabItem">
+      <Setter Property="Foreground" Value="#64748B"/>
+      <Setter Property="FontSize" Value="10.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="8,4,8,4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Grid Margin="0,0,2,0">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="2.5"/>
+              </Grid.RowDefinitions>
+              <Border x:Name="TabBd" Grid.RowSpan="2" Background="Transparent" CornerRadius="4,4,0,0" Padding="{TemplateBinding Padding}">
+                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,1"/>
+              </Border>
+              <Border x:Name="Indicator" Grid.Row="1" Height="2.5" CornerRadius="1,1,0,0" Background="Transparent" VerticalAlignment="Bottom"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsMouseOver" Value="True"/>
+                  <Condition Property="IsSelected" Value="False"/>
+                </MultiTrigger.Conditions>
+                <Setter TargetName="TabBd" Property="Background" Value="#F1F5F9"/>
+                <Setter Property="Foreground" Value="#1E40AF"/>
+              </MultiTrigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="TabBd" Property="Background" Value="#EFF6FF"/>
+                <Setter TargetName="Indicator" Property="Background" Value="{StaticResource BrandBlue}"/>
+                <Setter Property="Foreground" Value="{StaticResource BrandBlue}"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </UserControl.Resources>
 
@@ -142,7 +329,10 @@
         <StackPanel Grid.Column="0">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="SVT_UN" Foreground="White" FontSize="15" FontWeight="Bold"/>
-            <Border Background="{Binding ModeBadgeBg}" CornerRadius="9" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+            <Border Background="#29FFFFFF" CornerRadius="9" Padding="7,1" Margin="7,0,0,0" VerticalAlignment="Center">
+              <TextBlock Text="{Binding ActiveTabTitle}" Foreground="White" FontSize="10" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            </Border>
+            <Border Background="{Binding ModeBadgeBg}" CornerRadius="9" Padding="7,1" Margin="6,0,0,0" VerticalAlignment="Center">
               <TextBlock Text="{Binding ModeBadgeText}" Foreground="{Binding ModeBadgeFg}" FontSize="10" FontWeight="Bold"/>
             </Border>
           </StackPanel>
@@ -173,8 +363,8 @@
     </Border>
 
     <!-- 7 NUMBERLESS WORKFLOW TABS -->
-    <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}" Margin="6,5,6,2"
-                Background="Transparent" BorderBrush="{StaticResource BorderSoft}">
+    <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex}" Margin="0,0,0,2"
+                Style="{StaticResource WorkflowTabControl}" ItemContainerStyle="{StaticResource WorkflowTabItem}">
 
       <!-- TAB 0: SQL VIEWER -->
       <TabItem Header="SQL">
@@ -685,16 +875,17 @@
           </DockPanel>
         </Border>
 
-        <TabControl SelectedIndex="{Binding ConsoleTabIndex}" BorderThickness="0" Margin="2,0,2,2"
+        <TabControl SelectedIndex="{Binding ConsoleTabIndex}"
+                    Style="{StaticResource ConsoleTabControl}" ItemContainerStyle="{StaticResource ConsoleTabItem}"
                     Visibility="{Binding IsConsoleExpanded, Converter={StaticResource BoolToVis}}" Height="195">
           <TabItem Header="Nhật ký thực thi">
             <DockPanel>
               <WrapPanel DockPanel.Dock="Top" Margin="4,3">
-                <Button Content="Tất cả" Style="{StaticResource FilterPill}" Command="{Binding SetLogFilterCommand}" CommandParameter="ALL"/>
-                <Button Content="INFO" Style="{StaticResource FilterPill}" Command="{Binding SetLogFilterCommand}" CommandParameter="INFO"/>
-                <Button Content="PASS" Style="{StaticResource FilterPill}" Command="{Binding SetLogFilterCommand}" CommandParameter="PASS"/>
-                <Button Content="WARN" Style="{StaticResource FilterPill}" Command="{Binding SetLogFilterCommand}" CommandParameter="WARN"/>
-                <Button Content="ERROR" Style="{StaticResource FilterPill}" Command="{Binding SetLogFilterCommand}" CommandParameter="ERROR"/>
+                <RadioButton GroupName="SvtLogFilter" IsChecked="True" Content="Tất cả" Style="{StaticResource FilterTogglePill}" Command="{Binding SetLogFilterCommand}" CommandParameter="ALL"/>
+                <RadioButton GroupName="SvtLogFilter" Content="INFO" Style="{StaticResource FilterTogglePill}" Command="{Binding SetLogFilterCommand}" CommandParameter="INFO"/>
+                <RadioButton GroupName="SvtLogFilter" Content="PASS" Style="{StaticResource FilterTogglePill}" Command="{Binding SetLogFilterCommand}" CommandParameter="PASS"/>
+                <RadioButton GroupName="SvtLogFilter" Content="WARN" Style="{StaticResource FilterTogglePill}" Command="{Binding SetLogFilterCommand}" CommandParameter="WARN"/>
+                <RadioButton GroupName="SvtLogFilter" Content="ERROR" Style="{StaticResource FilterTogglePill}" Command="{Binding SetLogFilterCommand}" CommandParameter="ERROR"/>
                 <TextBlock Text="🔎" VerticalAlignment="Center" Margin="5,0,2,0" FontSize="10.5" Foreground="#64748B"/>
                 <TextBox Width="112" Text="{Binding LogSearchText, UpdateSourceTrigger=PropertyChanged}" Padding="4,1" FontSize="10.5" Margin="2,0,4,0" ToolTip="Lọc nhật ký theo mã hoặc nội dung"/>
                 <Button Content="⧉ Copy" Style="{StaticResource FilterPill}" Command="{Binding CopyLogCommand}"/>

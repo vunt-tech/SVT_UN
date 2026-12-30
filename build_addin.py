@@ -90,11 +90,15 @@ def main():
         ET.fromstring(daml_text)
         print("[OK] Config.daml XML valid")
 
+    assert "SVT_UN_Tab" not in daml_text, "Dedicated SVT_UN Ribbon tab must stay removed (single Add-In button)"
+    assert "SVT_UN_OpenPaneBtn" in daml_text and 'appearsOnAddInTab="true"' in daml_text, (
+        "Config.daml must expose single SVT_UN_OpenPaneBtn on the built-in Add-In tab"
+    )
     assert "pack://application:,,,/SVT_UN;component/" not in daml_text, (
         "Config.daml must use relative Images/*.png paths (not pack://) while autoLoad='false'"
     )
     uris = sorted(set(re.findall(r"(Images/[^\"<\s]+\.png)", daml_text)))
-    assert len(uris) >= 16, f"Expected >= 16 icon URIs, found {len(uris)}"
+    assert len(uris) >= 2, f"Expected >= 2 icon URIs, found {len(uris)}"
     zip_set = set(names)
     for u in uris:
         full = os.path.join(ROOT, u.replace("/", os.sep))
@@ -115,7 +119,7 @@ def main():
     assert smoke.returncode == 0, f"CLI smoke failed: {smoke.stderr}"
     last = [ln for ln in smoke.stdout.splitlines() if ln.strip()][-1]
     parsed = json.loads(last)
-    assert parsed["type"] == "result" and parsed["data"]["version"] == "1.2.3"
+    assert parsed["type"] == "result" and parsed["data"]["version"] == "1.2.4"
     print(f"[OK] Embedded CLI smoke test PASS (v{parsed['data']['version']})")
     print("\n=== BUILD & INSTALL SUCCESS ===")
 

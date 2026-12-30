@@ -65,11 +65,13 @@ def test_packaged_addin_contains_and_runs_embedded_cli(tmp_path: Path):
         z.extractall(extract_dir)
 
     daml_text = (extract_dir / "Config.daml").read_text(encoding="utf-8")
+    assert "SVT_UN_Tab" not in daml_text
+    assert "SVT_UN_OpenPaneBtn" in daml_text and 'appearsOnAddInTab="true"' in daml_text
     assert "pack://application:,,,/SVT_UN;component/" not in daml_text
     import re
 
     icon_refs = sorted(set(re.findall(r'(Images/[^"<\s]+\.png)', daml_text)))
-    assert len(icon_refs) >= 16, f"Expected >= 16 icon refs, found {len(icon_refs)}"
+    assert len(icon_refs) >= 2, f"Expected >= 2 icon refs, found {len(icon_refs)}"
     for rel in icon_refs:
         fn = Path(rel).name
         for prefix in ("Images", "DarkImages", "Install/Images", "Install/DarkImages"):
@@ -81,4 +83,4 @@ def test_packaged_addin_contains_and_runs_embedded_cli(tmp_path: Path):
     assert proc.returncode == 0, proc.stderr
     last = [ln for ln in proc.stdout.splitlines() if ln.strip()][-1]
     obj = json.loads(last)
-    assert obj["type"] == "result" and obj["data"]["version"] == "1.2.3"
+    assert obj["type"] == "result" and obj["data"]["version"] == "1.2.4"

@@ -51,8 +51,13 @@ namespace SVT_UN.UI
             _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ApplySearchFilter(); };
             ColPickerList.ItemsSource = _colToggles;
 
-            if (FrameworkApplication.Current?.MainWindow != null)
-                Owner = FrameworkApplication.Current.MainWindow;
+            var mainWin = FrameworkApplication.Current?.MainWindow;
+            if (mainWin != null)
+            {
+                EventHandler onMainClosed = (_, _) => { try { Close(); } catch { } };
+                mainWin.Closed += onMainClosed;
+                Closed += (_, _) => mainWin.Closed -= onMainClosed;
+            }
 
             ApplyDataset(dataset);
         }
@@ -62,6 +67,7 @@ namespace SVT_UN.UI
             _isBusy = busy;
             BtnRefresh.IsEnabled = !busy;
             BtnExportExcel.IsEnabled = !busy;
+            BtnPlotMap.IsEnabled = !busy;
         }
 
         public void ApplyDataset(ViewerDataset dataset)
@@ -216,10 +222,52 @@ namespace SVT_UN.UI
                 TxtStatusLeft.Text = $"Dòng {r.RowNo} không có tọa độ để Zoom.";
                 return;
             }
-            var ok = await MapZoomService.ZoomToWgs84BoundsAsync(r.Bounds);
-            TxtStatusLeft.Text = ok
-                ? $"Đã Zoom tới dòng {r.RowNo} ({r.RecordId}) trên MapView.Active."
-                : "Chưa có bản đồ đang mở (MapView.Active == null).";
+            var zres = await MapZoomService.ZoomAndPinWgs84BoundsAsync(r.Bounds);
+            if (!zres.Ok)
+            {
+                TxtStatusLeft.Text = "Chưa có bản đồ đang mở (MapView.Active == null).";
+                return;
+            }
+            var bmHint = zres.HasBasemap ? "" : " · Chú ý: Map chưa bật Basemap nên nền trắng (vào Map → Basemap để bật nền).";
+            TxtStatusLeft.Text = $"Đã Zoom & cắm ghim đỏ tại dòng {r.RowNo} ({r.RecordId}) [{zres.CenterLon:F6}°E, {zres.CenterLat:F6}°N].{bmHint}";
+        }
+
+        private async void OnPlotTableOnMapClick(object sender, RoutedEventArgs e)
+        {
+            if (_currentTable == null || _dataTable == null)
+            {
+                TxtStatusLeft.Text = "Chưa có bảng dữ liệu nào để vẽ lên bản đồ.";
+                return;
+            }
+            var boundsList = new List<double[]>();
+            foreach (DataRowView drv in _dataTable.DefaultView)
+            {
+                int idx = Convert.ToInt32(drv["_RowIdx"]);
+                if (idx >= 0 && idx < _currentTable.Rows.Count)
+                {
+                    var r = _currentTable.Rows[idx];
+                    if (r.HasZoom) boundsList.Add(r.Bounds);
+                }
+            }
+            if (boundsList.Count == 0)
+            {
+                TxtStatusLeft.Text = $"Bảng '{_currentTable.DisplayTitle}' (theo bộ lọc hiện tại) không có dòng nào chứa tọa độ.";
+                return;
+            }
+            var (plotted, hasBasemap) = await MapZoomService.PlotTableBoundsAsync(boundsList);
+            if (plotted == 0)
+            {
+                TxtStatusLeft.Text = "Chưa có bản đồ đang mở (MapView.Active == null).";
+                return;
+            }
+            var bmHint = hasBasemap ? "" : " · Chú ý: Map chưa bật Basemap nên nền trắng (vào Map → Basemap để bật nền).";
+            TxtStatusLeft.Text = $"✅ Đã vẽ tạm {plotted:N0} điểm xanh từ '{_currentTable.DisplayTitle}' lên bản đồ (không ghi DB).{bmHint}";
+        }
+
+        private async void OnClearMapOverlaysClick(object sender, RoutedEventArgs e)
+        {
+            await MapZoomService.ClearAllOverlaysAsync();
+            TxtStatusLeft.Text = "Đã xóa toàn bộ ghim đỏ / điểm xem nháp trên bản đồ.";
         }
 
         private void ApplyFreezeCount()

@@ -3,8 +3,10 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:ArcGIS.Desktop.Framework.Controls;assembly=ArcGIS.Desktop.Framework"
                     Title="SVT_UN · Trình xem Dữ liệu (ProWindow)"
-                    Width="1040" Height="624" MinWidth="760" MinHeight="460"
-                    WindowStartupLocation="CenterOwner"
+                    Width="1140" Height="640" MinWidth="820" MinHeight="460"
+                    WindowStartupLocation="CenterScreen"
+                    ShowMinButton="True" ShowMaxRestoreButton="True"
+                    ShowInTaskbar="True" ResizeMode="CanResizeWithGrip"
                     Background="#F4F6F9" Foreground="#0F172A"
                     FontFamily="Segoe UI" FontSize="12"
                     KeyDown="OnWindowKeyDown">
@@ -49,7 +51,7 @@
             <TextBlock x:Name="TxtSourceBadge" Text="SQL" Foreground="#0052CC" FontWeight="Bold" FontSize="11"/>
           </Border>
           <TextBlock Text="🔎" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11.5" Foreground="#64748B"/>
-          <TextBox x:Name="TxtSearch" Width="205" Padding="6,3" VerticalContentAlignment="Center" Margin="0,0,6,0"
+          <TextBox x:Name="TxtSearch" Width="150" Padding="6,3" VerticalContentAlignment="Center" Margin="0,0,6,0"
                    ToolTip="Tìm nhanh trong bảng (Ctrl+F)" TextChanged="OnSearchChanged"/>
           <TextBlock Text="📌 Ghim:" VerticalAlignment="Center" Margin="2,0,4,0" FontSize="11.5" Foreground="#334155"/>
           <ComboBox x:Name="CmbFreeze" Width="78" SelectedIndex="2" VerticalContentAlignment="Center" Margin="0,0,6,0" SelectionChanged="OnFreezeChanged">
@@ -80,11 +82,13 @@
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-          <Button x:Name="BtnRefresh" Content="↻ Làm mới" Style="{StaticResource ToolBtn}" Click="OnRefreshClick"/>
-          <Button Content="⧉ Copy dòng" Style="{StaticResource ToolBtn}" Click="OnCopyRowClick"/>
-          <Button Content="📂 Thư mục" Style="{StaticResource ToolBtn}" Click="OnOpenFolderClick"/>
-          <Button x:Name="BtnExportExcel" Content="⬇ Tải về Excel (.xlsx)" Style="{StaticResource PrimaryToolBtn}" Click="OnExportExcelClick"/>
-          <Button x:Name="BtnPushProfiler" Content="Đẩy sang Profiler →" Style="{StaticResource ToolBtn}" Click="OnPushProfilerClick"/>
+          <Button x:Name="BtnPlotMap" Content="🗺 Vẽ bản đồ" ToolTip="Vẽ tạm tất cả dòng có tọa độ (theo bộ lọc hiện tại) lên bản đồ và Zoom bao trọn" Style="{StaticResource ToolBtn}" Click="OnPlotTableOnMapClick"/>
+          <Button x:Name="BtnClearMap" Content="✕ Xóa ghim" ToolTip="Xóa toàn bộ ghim đỏ / điểm xanh tạm trên bản đồ" Style="{StaticResource ToolBtn}" Click="OnClearMapOverlaysClick"/>
+          <Button x:Name="BtnRefresh" Content="↻" ToolTip="Làm mới dữ liệu" Style="{StaticResource ToolBtn}" Click="OnRefreshClick"/>
+          <Button Content="⧉ Copy" ToolTip="Copy dòng đang chọn vào Clipboard" Style="{StaticResource ToolBtn}" Click="OnCopyRowClick"/>
+          <Button Content="📂" ToolTip="Mở thư mục chứa file nguồn" Style="{StaticResource ToolBtn}" Click="OnOpenFolderClick"/>
+          <Button x:Name="BtnExportExcel" Content="⬇ Xuất Excel" ToolTip="Tải về Excel (.xlsx)" Style="{StaticResource PrimaryToolBtn}" Click="OnExportExcelClick"/>
+          <Button x:Name="BtnPushProfiler" Content="→ Profiler" ToolTip="Đẩy danh sách file Excel sang Tab Profiler" Style="{StaticResource ToolBtn}" Click="OnPushProfilerClick"/>
         </StackPanel>
       </DockPanel>
     </Border>

@@ -1,4 +1,4 @@
-# SVT_UN v1.2.3 — ArcGIS Pro Utility Network Suite (Principal QA-Hardened Edition)
+# SVT_UN v1.2.4 — ArcGIS Pro Utility Network Suite (Streamlined UX Edition)
 
 Bộ công cụ Add-in thương mại **1-click (`SVT_UN.esriAddinX`)** dành cho **ArcGIS Pro 3.8**, tích hợp:
 1. **SQL Viewer & Export Excel (`ProWindow` native):** Hỗ trợ thêm nhiều file `.sql` xuyên thư mục (`+ Thêm` / đa chọn / `✕`), quét đệ quy + loại trừ file gộp `*_all_*.sql`, xem toàn màn hình (`DataGrid` ảo hóa + ghim cột + `Zoom →` trên bản đồ + debounce `180ms` + phím `Esc`), xuất `.xlsx` kiểm chứng 3 lớp.
@@ -25,7 +25,7 @@ Bộ công cụ Add-in thương mại **1-click (`SVT_UN.esriAddinX`)** dành ch
 ## Cài đặt cho Team
 1. Copy `dist\SVT_UN.esriAddinX` sang máy thành viên.
 2. Double-click để ArcGIS Pro tự cài đặt (hoặc chép vào `%USERPROFILE%\Documents\ArcGIS\AddIns\ArcGISPro\`).
-3. Khởi động lại ArcGIS Pro → mở Tab Ribbon **`SVT_UN`**.
+3. Khởi động lại ArcGIS Pro → vào tab **`Add-In`** → nhấn nút **`SVT_UN`** (tất cả 7 công cụ nằm gọn trong DockPane với thanh tab có hiệu ứng Active/Hover rõ ràng).
 
 ## Nguyên tắc An toàn Dữ liệu
 - Không bao giờ dùng raw SQL `INSERT`/`UPDATE`/`DELETE` trên bảng SDE/UN.

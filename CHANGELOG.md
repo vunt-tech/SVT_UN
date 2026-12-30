@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.4 — 2026-12-30 (Streamlined Single Add-In Button & Modern Active/Hover Tabs)
+### Changed & Improved
+- **Single Ribbon Launcher (`Config.daml`, `UI/RibbonButtons.cs`):** Removed the redundant dedicated `SVT_UN` Ribbon tab and 7 duplicate buttons; replaced with a single **`SVT_UN`** button on ArcGIS Pro's built-in **`Add-In`** tab that activates the DockPane on its current workflow tab (`ShowCurrent()`).
+- **Unmistakable Active/Hover Navigation (`UI/SvtDockPaneView.xaml`, `UI/SvtDockPaneViewModel.cs`):** Styled all 7 workflow tabs (`WorkflowTabControl` / `WorkflowTabItem`) and Console tabs (`ConsoleTabItem`) with flat modern styling, hover tint, `#DBEAFE` active fill, bold `#0052CC` label, active indicator dot, and `3px` bottom accent bar; added an active-tool pill (`ActiveTabTitle`) in the blue Header Bar; converted log level filters (`Tất cả | INFO | PASS | WARN | ERROR`) into `RadioButton` pills (`FilterTogglePill`) with solid blue active state.
+- **Visual Zoom Pin, Instant Map Plotting & Minimize Button (`Services/MapZoomService.cs`, `UI/DataViewerWindow.xaml/.cs`, `UI/SvtDockPaneViewModel.cs`):** `Zoom →` now drops a crimson target pin + translucent halo (or polygon highlight for line bounds) via `MapView.AddOverlay` and warns if the active map has no Basemap; added one-click **`🗺 Vẽ bản đồ`** (plots all filtered rows with coordinates as transient blue markers) and **`✕ Xóa ghim`** buttons directly in `ProWindow` SQL/Excel Viewer; widened window and compacted toolbar labels so right-edge buttons never clip; enabled native Minimize (`—`) button (`ShowMinButton="True"`, `ShowInTaskbar="True"`, un-owned floating window with safe owner-close cleanup & automatic restore on `Activate`).
+
 ## v1.2.3 — 2026-12-30 (Final Edge-Case Hardening & In-App Quarantine Viewer)
 ### Fixed & Improved
 - **ArcGIS Pro Ribbon & Dark-Theme Icons (`Config.daml`, `build_addin.py`):** Switched DAML icon references from lazy-load-incompatible `pack://` URIs to standard relative `Images/*.png` paths and bundled all 16 custom icons into `Images/`, `DarkImages/`, `Install/Images/`, and `Install/DarkImages/` inside `SVT_UN.esriAddinX` (eliminates default blue-circle placeholders on the Ribbon).

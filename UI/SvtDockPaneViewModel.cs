@@ -105,7 +105,13 @@ namespace SVT_UN.UI
             InitLookupLists();
             InitMessageSpecs();
             InitCommands();
-            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.3 đã khởi tạo (Edge-Case Hardened, In-App Quarantine Viewer & Multi-File Zero-Leak).");
+            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.4 đã khởi tạo (Single Add-In Button, Active/Hover Tabs & Zero-Leak Engine).");
+        }
+
+        public static void ShowCurrent()
+        {
+            var pane = FrameworkApplication.DockPaneManager.Find(DockPaneId) as SvtDockPaneViewModel;
+            pane?.Activate();
         }
 
         public static void Show(int tabIndex)
@@ -138,7 +144,30 @@ namespace SVT_UN.UI
         #endregion
 
         #region Properties
-        public int SelectedTabIndex { get => _selectedTabIndex; set { if (_selectedTabIndex != value) { _selectedTabIndex = value; NotifyPropertyChanged(); } } }
+        public int SelectedTabIndex
+        {
+            get => _selectedTabIndex;
+            set
+            {
+                if (_selectedTabIndex != value)
+                {
+                    _selectedTabIndex = value;
+                    NotifyPropertyChanged();
+                    NotifyPropertyChanged(nameof(ActiveTabTitle));
+                }
+            }
+        }
+        public string ActiveTabTitle => _selectedTabIndex switch
+        {
+            0 => "SQL Viewer",
+            1 => "Excel Viewer",
+            2 => "Schema Inspector",
+            3 => "PMIS Profiler",
+            4 => "Mapping Studio",
+            5 => "UN Loader",
+            6 => "Topology Verifier",
+            _ => "SVT_UN",
+        };
         public int ConsoleTabIndex { get => _consoleTabIndex; set { if (_consoleTabIndex != value) { _consoleTabIndex = value; NotifyPropertyChanged(); } } }
         public bool IsConsoleExpanded
         {
@@ -873,14 +902,26 @@ namespace SVT_UN.UI
             {
                 if (isSql)
                 {
-                    if (_sqlWindow != null && _sqlWindow.IsLoaded) { _sqlWindow.ApplyDataset(ds); _sqlWindow.Activate(); return; }
+                    if (_sqlWindow != null && _sqlWindow.IsLoaded)
+                    {
+                        if (_sqlWindow.WindowState == WindowState.Minimized) _sqlWindow.WindowState = WindowState.Normal;
+                        _sqlWindow.ApplyDataset(ds);
+                        _sqlWindow.Activate();
+                        return;
+                    }
                     _sqlWindow = new DataViewerWindow(ds, null, async () => { await RunInspectSqlAsync(false); return _sqlDataset; }, AddLogEntry);
                     _sqlWindow.Closed += (_, _) => _sqlWindow = null;
                     _sqlWindow.Show();
                 }
                 else
                 {
-                    if (_excelWindow != null && _excelWindow.IsLoaded) { _excelWindow.ApplyDataset(ds); _excelWindow.Activate(); return; }
+                    if (_excelWindow != null && _excelWindow.IsLoaded)
+                    {
+                        if (_excelWindow.WindowState == WindowState.Minimized) _excelWindow.WindowState = WindowState.Normal;
+                        _excelWindow.ApplyDataset(ds);
+                        _excelWindow.Activate();
+                        return;
+                    }
                     _excelWindow = new DataViewerWindow(ds, paths =>
                     {
                         ProfilerInputPath = paths != null && paths.Count > 0 ? string.Join("; ", paths) : ExcelInputPath;
