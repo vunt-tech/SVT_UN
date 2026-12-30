@@ -1,4 +1,4 @@
-# SVT_UN v1.2.2 — ArcGIS Pro Utility Network Suite (Principal QA-Hardened Edition)
+# SVT_UN v1.2.3 — ArcGIS Pro Utility Network Suite (Principal QA-Hardened Edition)
 
 Bộ công cụ Add-in thương mại **1-click (`SVT_UN.esriAddinX`)** dành cho **ArcGIS Pro 3.8**, tích hợp:
 1. **SQL Viewer & Export Excel (`ProWindow` native):** Hỗ trợ thêm nhiều file `.sql` xuyên thư mục (`+ Thêm` / đa chọn / `✕`), quét đệ quy + loại trừ file gộp `*_all_*.sql`, xem toàn màn hình (`DataGrid` ảo hóa + ghim cột + `Zoom →` trên bản đồ + debounce `180ms` + phím `Esc`), xuất `.xlsx` kiểm chứng 3 lớp.

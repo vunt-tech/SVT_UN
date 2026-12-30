@@ -155,7 +155,7 @@
     <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,1,0,0" Padding="10,4">
       <DockPanel>
         <TextBlock x:Name="TxtStatusLeft" Text="Sẵn sàng" FontSize="11" Foreground="#334155" VerticalAlignment="Center"/>
-        <TextBlock x:Name="TxtStatusRight" DockPanel.Dock="Right" Text="Phím tắt: Ctrl+B ẩn/hiện sidebar · Ctrl+F tìm kiếm"
+        <TextBlock x:Name="TxtStatusRight" DockPanel.Dock="Right" Text="Phím tắt: Ctrl+B ẩn/hiện sidebar · Ctrl+F tìm kiếm · Esc đóng"
                    FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center"/>
       </DockPanel>
     </Border>

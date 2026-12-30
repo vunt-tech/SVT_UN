@@ -446,12 +446,17 @@ def load_and_verify_contract_xlsx(xlsx_path: str | Path) -> dict[str, Any]:
             for row in wb["_Field_Mapping"].iter_rows(min_row=2, values_only=True):
                 if not row or not row[0]:
                     continue
+                raw_conf = str(row[4] if len(row) > 4 and row[4] is not None else "0").replace("%", "").strip()
+                try:
+                    conf_pct = int(float(raw_conf))
+                except ValueError:
+                    conf_pct = 0
                 field_mappings.append({
                     "source_sheet": str(row[0]).strip(),
                     "source_column": str(row[1] or "").strip(),
                     "target_un_field": str(row[2] or "IGNORE").strip(),
                     "transform_or_domain": str(row[3] or "").strip(),
-                    "confidence_pct": int(row[4] or 0),
+                    "confidence_pct": conf_pct,
                     "approved": _str_bool(row[5]),
                 })
 

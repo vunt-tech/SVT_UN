@@ -274,3 +274,57 @@ def test_update_attrs_delete_retired_parity_and_verifier_split_report(tmp_path: 
     assert "10 dòng gốc + 2 tách UN" in html_txt
     assert ver["equation_ok"] is True
     assert ver["passed"] is True
+
+
+def test_v123_edge_cases_safe_int_dates_truncation_and_locked_rejected(tmp_path: Path):
+    import datetime as _dt
+    from svt_un.mapping_studio import load_and_verify_contract_xlsx
+    from svt_un.pmis_profiler import write_rejected_rows_xlsx
+    from svt_un.un_loader import _coerce_value, _safe_int
+
+    # 1. _safe_int handles labeled subtype text & garbage safely
+    assert _safe_int("201 - Trung the") == 201
+    assert _safe_int("101.0") == 101
+    assert _safe_int("abc", default=0) == 0
+
+    # 2. Expanded Vietnamese date formats
+    assert _coerce_value("15/06/2021 00:00:00", "Date") == _dt.datetime(2021, 6, 15, 0, 0)
+    assert _coerce_value("15-06-2021", "Date") == _dt.datetime(2021, 6, 15, 0, 0)
+    assert _coerce_value("2021/06/15", "Date") == _dt.datetime(2021, 6, 15, 0, 0)
+
+    # 3. String clamping protects long concatenated notes
+    long_note = "A" * 300
+    assert len(_coerce_value(long_note, "String", length=255)) == 255
+
+    # 4. write_rejected_rows_xlsx auto-falls back when Excel locks target file
+    target_rej = tmp_path / "Rejected_Rows.xlsx"
+    real_save = openpyxl.Workbook.save
+    calls = {"n": 0}
+
+    def _flaky_save(self, filename):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise PermissionError(13, "Locked by Excel", str(filename))
+        return real_save(self, filename)
+
+    with patch.object(openpyxl.Workbook, "save", _flaky_save):
+        saved_path = Path(write_rejected_rows_xlsx([], target_rej, ledger_rows=[]))
+    assert saved_path != target_rej
+    assert saved_path.exists()
+    assert saved_path.name.startswith("Rejected_Rows_")
+
+    # 5. load_and_verify_contract_xlsx handles "95%" string in Confidence_Pct
+    c_path = tmp_path / "pct_contract.xlsx"
+    wb = openpyxl.Workbook()
+    ws_m = wb.active
+    ws_m.title = "_Metadata_Hash"
+    ws_m.append(["Key", "Value"])
+    ws_m.append(["Status", "DRAFT"])
+    ws_f = wb.create_sheet("_Field_Mapping")
+    ws_f.append(["Source_Sheet", "Source_Column", "Target_UN_Field", "Transform_Or_Domain", "Confidence_Pct", "Approved"])
+    ws_f.append(["S1", "C1", "PMIS_ID", "", "95%", "YES"])
+    ws_f.append(["S1", "C2", "NOTES", "", "invalid", "NO"])
+    wb.save(c_path)
+    loaded = load_and_verify_contract_xlsx(c_path)
+    assert loaded["field_mappings"][0]["confidence_pct"] == 95
+    assert loaded["field_mappings"][1]["confidence_pct"] == 0

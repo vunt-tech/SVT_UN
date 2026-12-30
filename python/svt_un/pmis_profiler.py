@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterator
@@ -155,7 +156,13 @@ def write_rejected_rows_xlsx(
 
     out = Path(output_xlsx)
     out.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(out)
+    try:
+        wb.save(out)
+    except PermissionError:
+        alt = out.with_name(f"{out.stem}_{_dt.datetime.now().strftime('%H%M%S')}{out.suffix}")
+        wb.save(alt)
+        emit_log("WARN", "WARN-DOM-03", "Profiler", f"File {out.name} đang mở trong Excel — đã lưu dự phòng sang {alt.name}.")
+        out = alt
     return str(out)
 
 

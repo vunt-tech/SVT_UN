@@ -105,7 +105,7 @@ namespace SVT_UN.UI
             InitLookupLists();
             InitMessageSpecs();
             InitCommands();
-            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.2 đã khởi tạo (Multi-File + Thêm, Gate Reset, Schema Cache, DRY-RUN/COMMIT Parity & Zero-Leak).");
+            AddLog("INFO", "INF-INIT-00", "Init", "SVT_UN v1.2.3 đã khởi tạo (Edge-Case Hardened, In-App Quarantine Viewer & Multi-File Zero-Leak).");
         }
 
         public static void Show(int tabIndex)
@@ -205,6 +205,7 @@ namespace SVT_UN.UI
                 if (!string.Equals(_profilerInputPath, value, StringComparison.Ordinal))
                 {
                     _profilerInputPath = value;
+                    _lastProfileJson = null;
                     _gate3DryRunPassed = false;
                     _lastDryRunReceipt = "";
                     NotifyPropertyChanged();
@@ -351,6 +352,7 @@ namespace SVT_UN.UI
         public ICommand ClearProfilerPathCommand { get; private set; }
         public ICommand BrowseProfilerFolderCommand { get; private set; }
         public ICommand RunProfilerCommand { get; private set; }
+        public ICommand ViewRejectedProWindowCommand { get; private set; }
         public ICommand OpenRejectedXlsxCommand { get; private set; }
 
         public ICommand ProposeMappingCommand { get; private set; }
@@ -419,6 +421,7 @@ namespace SVT_UN.UI
             ClearProfilerPathCommand = new RelayCommand(_ => ProfilerInputPath = "");
             BrowseProfilerFolderCommand = new RelayCommand(_ => { var p = PickFolder("Chọn thư mục Excel PMIS"); if (p != null) ProfilerInputPath = p; });
             RunProfilerCommand = new RelayCommand(async _ => await RunProfilerAsync());
+            ViewRejectedProWindowCommand = new RelayCommand(async _ => await RunInspectRejectedInProWindowAsync());
             OpenRejectedXlsxCommand = new RelayCommand(_ => OpenPathOrWarn(_rejectedXlsxPath, "Profiler", "Chưa có Rejected_Rows.xlsx — hãy chạy 'Quét kiểm định PMIS' hoặc 'DRY-RUN' trước."));
 
             ProposeMappingCommand = new RelayCommand(async _ => await RunProposeMappingAsync());
@@ -912,8 +915,25 @@ namespace SVT_UN.UI
         #endregion
 
         #region Schema Audit & Profiler
+        private bool ValidateWorkspacePath(string stage)
+        {
+            var ws = (TargetWorkspacePath ?? "").Trim();
+            if (string.IsNullOrEmpty(ws))
+            {
+                AddLog("WARN", "WARN-DOM-03", stage, "Chưa chọn Workspace / Utility Network (.sde / .geodatabase / .gdb).");
+                return false;
+            }
+            if (!File.Exists(ws) && !Directory.Exists(ws))
+            {
+                AddLog("ERROR", "ERR-SCHEMA-01", stage, $"Không tìm thấy file/thư mục DB: {ws}");
+                return false;
+            }
+            return true;
+        }
+
         private async Task RunSchemaAuditAsync(bool exportExcel = false)
         {
+            if (!ValidateWorkspacePath("Schema")) return;
             string outXlsx = null;
             if (exportExcel)
             {
@@ -967,6 +987,7 @@ namespace SVT_UN.UI
             if (!res.Success) return;
 
             _lastProfileJson = res.Data.Clone();
+            _rejectedXlsxPath = GetStr(res.Data, "rejected_xlsx", _rejectedXlsxPath);
             _gate3DryRunPassed = false;
             var sum = res.Data.GetProperty("summary");
             KpiTotalRows = $"{GetInt(sum, "total_rows"):N0}";
@@ -989,6 +1010,20 @@ namespace SVT_UN.UI
                 foreach (var i in issues.EnumerateArray())
                     ProfilerIssues.Add(new IssueRow { Code = GetStr(i, "code"), Severity = GetStr(i, "severity"), Title = GetStr(i, "title"), Detail = GetStr(i, "detail"), BadgeBg = GetStr(i, "badge_bg", "#FEE2E2"), BadgeFg = GetStr(i, "badge_fg", "#991B1B"), ZoomBounds = GetDoubleArray(i, "zoom") });
             NotifyGates();
+        }
+
+        private async Task RunInspectRejectedInProWindowAsync()
+        {
+            if (string.IsNullOrEmpty(_rejectedXlsxPath) || !File.Exists(_rejectedXlsxPath))
+            {
+                AddLog("WARN", "WARN-DOM-03", "Profiler", "Chưa có Rejected_Rows.xlsx — hãy chạy 'Quét kiểm định PMIS' hoặc 'DRY-RUN' trước.");
+                return;
+            }
+            var res = await CallPythonAsync("excel-inspect", new { inputs = new[] { _rejectedXlsxPath }, max_preview_rows = 5000 });
+            if (!res.Success) return;
+            _excelDataset = ParseViewerDataset(res.Data, "EXCEL", _rejectedXlsxPath);
+            _excelDataset.VerificationBadge = "Bảng lỗi cách ly Rejected_Rows.xlsx (100% chỉ-đọc trong ArcGIS Pro).";
+            ShowProWindow(false);
         }
         #endregion
 
@@ -1150,6 +1185,11 @@ namespace SVT_UN.UI
 
         private async Task RunSignAndExportContractAsync()
         {
+            if (SheetRoutings.Count == 0)
+            {
+                AddLog("WARN", "WARN-DOM-03", "Mapping", "Chưa có bảng ánh xạ nào — hãy nhấn 'Gợi ý Mapping tự động' trước khi ký duyệt.");
+                return;
+            }
             var dlg = new SaveFileDialog { Title = "Ký duyệt & Xuất PMIS_to_UN_Contract.xlsx", Filter = "Excel Workbook (*.xlsx)|*.xlsx", FileName = "PMIS_to_UN_Contract.xlsx" };
             if (dlg.ShowDialog() != true) return;
             var res = await CallPythonAsync("mapping-export-contract", new
@@ -1245,6 +1285,7 @@ namespace SVT_UN.UI
 
         private async Task RunVerifierAsync()
         {
+            if (!ValidateWorkspacePath("Verifier")) return;
             var res = await CallPythonAsync("un-verify", new
             {
                 workspace = TargetWorkspacePath,

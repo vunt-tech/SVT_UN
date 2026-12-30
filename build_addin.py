@@ -43,15 +43,23 @@ def main():
     if not os.path.exists(dll_path):
         raise FileNotFoundError(f"Built DLL missing: {dll_path}")
 
-    # 3. Package self-contained .esriAddinX (Config.daml + Install/SVT_UN.dll + Install/python/**)
+    # 3. Package self-contained .esriAddinX (Config.daml + Images/ + DarkImages/ + Install/**)
     os.makedirs(DIST_DIR, exist_ok=True)
     if os.path.exists(DIST_ADDIN):
         os.remove(DIST_ADDIN)
+    img_root = os.path.join(ROOT, "Images")
+    img_files = sorted(fn for fn in os.listdir(img_root) if fn.lower().endswith(".png"))
     with zipfile.ZipFile(DIST_ADDIN, "w", compression=zipfile.ZIP_DEFLATED) as z:
         z.write(daml_path, "Config.daml")
         z.write(dll_path, "Install/SVT_UN.dll")
         if os.path.exists(pdb_path):
             z.write(pdb_path, "Install/SVT_UN.pdb")
+        for fn in img_files:
+            full_img = os.path.join(img_root, fn)
+            z.write(full_img, f"Images/{fn}")
+            z.write(full_img, f"DarkImages/{fn}")
+            z.write(full_img, f"Install/Images/{fn}")
+            z.write(full_img, f"Install/DarkImages/{fn}")
         for dirpath, dirnames, filenames in os.walk(py_root):
             dirnames[:] = [d for d in dirnames if d not in ("__pycache__", ".pytest_cache")]
             for fn in sorted(filenames):
@@ -82,12 +90,20 @@ def main():
         ET.fromstring(daml_text)
         print("[OK] Config.daml XML valid")
 
-    uris = sorted(set(re.findall(r"pack://application:,,,/SVT_UN;component/(Images/[^\"<\s]+)", daml_text)))
-    assert len(uris) >= 15, f"Expected >= 15 icon URIs, found {len(uris)}"
+    assert "pack://application:,,,/SVT_UN;component/" not in daml_text, (
+        "Config.daml must use relative Images/*.png paths (not pack://) while autoLoad='false'"
+    )
+    uris = sorted(set(re.findall(r"(Images/[^\"<\s]+\.png)", daml_text)))
+    assert len(uris) >= 16, f"Expected >= 16 icon URIs, found {len(uris)}"
+    zip_set = set(names)
     for u in uris:
         full = os.path.join(ROOT, u.replace("/", os.sep))
         assert os.path.exists(full), f"Missing icon referenced by Config.daml: {full}"
-    print(f"[OK] All {len(uris)} icon URIs verified on disk")
+        fn = os.path.basename(u)
+        for prefix in ("Images", "DarkImages", "Install/Images", "Install/DarkImages"):
+            entry = f"{prefix}/{fn}"
+            assert entry in zip_set, f"Missing packaged icon in .esriAddinX: {entry}"
+    print(f"[OK] All {len(uris)} icon URIs verified on disk & inside .esriAddinX (Images/ + DarkImages/)")
 
     # Smoke test CLI JSON-Lines output
     smoke = subprocess.run(
@@ -99,7 +115,7 @@ def main():
     assert smoke.returncode == 0, f"CLI smoke failed: {smoke.stderr}"
     last = [ln for ln in smoke.stdout.splitlines() if ln.strip()][-1]
     parsed = json.loads(last)
-    assert parsed["type"] == "result" and parsed["data"]["version"] == "1.2.2"
+    assert parsed["type"] == "result" and parsed["data"]["version"] == "1.2.3"
     print(f"[OK] Embedded CLI smoke test PASS (v{parsed['data']['version']})")
     print("\n=== BUILD & INSTALL SUCCESS ===")
 

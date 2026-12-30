@@ -79,6 +79,19 @@ def _inputs_signature(excel_inputs: list[str | Path], contract_hash: str, worksp
     return h.hexdigest()[:12].upper()
 
 
+def _safe_int(val: Any, default: int = 0) -> int:
+    if val is None:
+        return default
+    s = str(val).strip()
+    if not s:
+        return default
+    try:
+        return int(float(s.replace(",", ".")))
+    except ValueError:
+        m = re.match(r"^(-?\d+)", s)
+        return int(m.group(1)) if m else default
+
+
 def _coerce_value(raw: str, field_type: str, length: int = 0, field_name: str = "") -> Any:
     if raw is None or str(raw).strip() == "":
         return None
@@ -97,7 +110,7 @@ def _coerce_value(raw: str, field_type: str, length: int = 0, field_name: str = 
         except ValueError:
             return None
     if ft == "date":
-        for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y"):
+        for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y", "%d/%m/%Y %H:%M:%S", "%d-%m-%Y", "%Y/%m/%d"):
             try:
                 return _dt.datetime.strptime(s, fmt)
             except ValueError:
@@ -226,8 +239,8 @@ def _extract_records_from_contract(
                     "source_file": f.name,
                     "source_sheet": sname,
                     "excel_row": excel_row,
-                    "asset_group": int(float(route.get("asset_group") or 0)),
-                    "asset_type": int(float(route.get("asset_type") or 0)),
+                    "asset_group": _safe_int(route.get("asset_group"), 0),
+                    "asset_type": _safe_int(route.get("asset_type"), 0),
                     "terminal_config": str(route.get("terminal_config") or ""),
                     "attrs": {},
                     "lon": None, "lat": None, "pmis_id": "", "join_key": "",
@@ -290,11 +303,14 @@ def _extract_records_from_contract(
                             prev_val = rec["attrs"].get(fname)
                             if fname.upper() in ("NOTES", "GIS_NOTES"):
                                 if coerced is not None and str(coerced).strip() != "":
+                                    max_len = int(fmeta.get("length", 0) or 0)
                                     if prev_val is not None and str(prev_val).strip() != "":
                                         if str(coerced).strip() not in str(prev_val):
-                                            rec["attrs"][fname] = f"{prev_val} | {coerced}"
+                                            joined = f"{prev_val} | {coerced}"
+                                            rec["attrs"][fname] = joined[:max_len] if max_len > 0 else joined
                                     else:
-                                        rec["attrs"][fname] = coerced
+                                        sval = str(coerced)
+                                        rec["attrs"][fname] = sval[:max_len] if max_len > 0 else coerced
                             elif coerced is not None or fname not in rec["attrs"]:
                                 rec["attrs"][fname] = coerced
 
@@ -1003,12 +1019,21 @@ def run_un_load(
                     continue
                 fc_path = cinfo["catalog_path"]
                 is_spatial = bool(cinfo.get("is_spatial", cname not in NON_SPATIAL_CLASSES))
-                all_fc_fields = {f.name.upper(): f.name for f in arcpy.ListFields(fc_path)}
+                is_line = cname == "ElectricLine"
                 fmap = {f["name"].upper(): f["name"] for f in cinfo["fields"]}
+                fl_len_map = {f["name"].upper(): int(f.get("length", 0) or 0) for f in cinfo["fields"]}
                 if "PMIS_ID" not in fmap:
                     skipped_total += len(recs)
                     per_class_stats[cname] = {"inserted": 0, "updated": 0, "skipped": len(recs)}
                     continue
+
+                if is_line:
+                    try:
+                        all_fc_fields = {f.name.upper(): f.name for f in (arcpy.da.Describe(fc_path).get("fields", []) or [])}
+                    except Exception:
+                        all_fc_fields = dict(fmap)
+                else:
+                    all_fc_fields = dict(fmap)
 
                 existing = _read_existing_pmis_map(arcpy, fc_path, True)
                 attr_keys: list[str] = sorted(
@@ -1018,13 +1043,19 @@ def run_un_load(
                     if sys_c in fmap and fmap[sys_c] not in attr_keys:
                         attr_keys.append(fmap[sys_c])
 
-                is_line = cname == "ElectricLine"
                 has_from_t = is_line and "FROMDEVICETERMINAL" in all_fc_fields
                 has_to_t = is_line and "TODEVICETERMINAL" in all_fc_fields
                 if has_from_t:
                     attr_keys.append(all_fc_fields["FROMDEVICETERMINAL"])
                 if has_to_t:
                     attr_keys.append(all_fc_fields["TODEVICETERMINAL"])
+
+                def _clamp_str(val_in: Any, col_upper: str) -> Any:
+                    if isinstance(val_in, str):
+                        ml = fl_len_map.get(col_upper, 0)
+                        if ml > 0 and len(val_in) > ml:
+                            return val_in[:ml]
+                    return val_in
 
                 pid_fld = fmap["PMIS_ID"]
                 shape_token = "SHAPE@" if is_line else "SHAPE@XYZ"
@@ -1050,13 +1081,15 @@ def run_un_load(
                                 elif aku == "ASSETTYPE":
                                     row[idx_a] = rec["asset_type"]
                                 elif aku == "GIS_NOTES":
-                                    row[idx_a] = f"Batch:{batch_id}"
+                                    uval = str(rec["attrs"].get(ak) or "").strip()
+                                    tag = f"Batch:{batch_id}"
+                                    row[idx_a] = _clamp_str(f"{uval} | {tag}" if uval else tag, aku)
                                 elif aku == "FROMDEVICETERMINAL" and rec.get("from_terminal_id") is not None:
                                     row[idx_a] = int(rec["from_terminal_id"])
                                 elif aku == "TODEVICETERMINAL" and rec.get("to_terminal_id") is not None:
                                     row[idx_a] = int(rec["to_terminal_id"])
                                 elif ak in rec["attrs"]:
-                                    row[idx_a] = rec["attrs"][ak]
+                                    row[idx_a] = _clamp_str(rec["attrs"][ak], aku)
                             if use_geom:
                                 if is_line:
                                     arr = arcpy.Array([arcpy.Point(x, y, 0.0, 0.0) for x, y in rec["coords_xy"]])
@@ -1082,13 +1115,15 @@ def run_un_load(
                                 elif aku == "ASSETTYPE":
                                     vals_out.append(rec["asset_type"])
                                 elif aku == "GIS_NOTES":
-                                    vals_out.append(f"Batch:{batch_id}")
+                                    uval = str(rec["attrs"].get(ak) or "").strip()
+                                    tag = f"Batch:{batch_id}"
+                                    vals_out.append(_clamp_str(f"{uval} | {tag}" if uval else tag, aku))
                                 elif aku == "FROMDEVICETERMINAL":
                                     vals_out.append(int(rec["from_terminal_id"]) if rec.get("from_terminal_id") is not None else None)
                                 elif aku == "TODEVICETERMINAL":
                                     vals_out.append(int(rec["to_terminal_id"]) if rec.get("to_terminal_id") is not None else None)
                                 else:
-                                    vals_out.append(rec["attrs"].get(ak))
+                                    vals_out.append(_clamp_str(rec["attrs"].get(ak), aku))
                             if is_spatial:
                                 if is_line:
                                     arr = arcpy.Array([arcpy.Point(x, y, 0.0, 0.0) for x, y in rec["coords_xy"]])

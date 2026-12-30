@@ -64,10 +64,21 @@ def test_packaged_addin_contains_and_runs_embedded_cli(tmp_path: Path):
     with zipfile.ZipFile(addin_path, "r") as z:
         z.extractall(extract_dir)
 
+    daml_text = (extract_dir / "Config.daml").read_text(encoding="utf-8")
+    assert "pack://application:,,,/SVT_UN;component/" not in daml_text
+    import re
+
+    icon_refs = sorted(set(re.findall(r'(Images/[^"<\s]+\.png)', daml_text)))
+    assert len(icon_refs) >= 16, f"Expected >= 16 icon refs, found {len(icon_refs)}"
+    for rel in icon_refs:
+        fn = Path(rel).name
+        for prefix in ("Images", "DarkImages", "Install/Images", "Install/DarkImages"):
+            assert (extract_dir / prefix / fn).exists(), f"Missing {prefix}/{fn} in .esriAddinX"
+
     cli_py = extract_dir / "Install" / "python" / "cli.py"
     assert cli_py.exists()
     proc = subprocess.run([sys.executable, str(cli_py), "version"], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
     last = [ln for ln in proc.stdout.splitlines() if ln.strip()][-1]
     obj = json.loads(last)
-    assert obj["type"] == "result" and obj["data"]["version"] == "1.2.2"
+    assert obj["type"] == "result" and obj["data"]["version"] == "1.2.3"

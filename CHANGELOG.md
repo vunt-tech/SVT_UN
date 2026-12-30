@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.3 — 2026-12-30 (Final Edge-Case Hardening & In-App Quarantine Viewer)
+### Fixed & Improved
+- **ArcGIS Pro Ribbon & Dark-Theme Icons (`Config.daml`, `build_addin.py`):** Switched DAML icon references from lazy-load-incompatible `pack://` URIs to standard relative `Images/*.png` paths and bundled all 16 custom icons into `Images/`, `DarkImages/`, `Install/Images/`, and `Install/DarkImages/` inside `SVT_UN.esriAddinX` (eliminates default blue-circle placeholders on the Ribbon).
+- **Safe Parsing & Overflow Clamping (`un_loader.py`, `mapping_studio.py`):** Added `_safe_int` for `asset_group`/`asset_type`, expanded Vietnamese date formats (`%d/%m/%Y %H:%M:%S`, `%d-%m-%Y`, `%Y/%m/%d`), clamped concatenated `NOTES`/`GIS_NOTES` and all `COMMIT` strings against target field length, preserved user-mapped `GIS_NOTES` alongside `| Batch:<id>`, replaced slow `ListFields` in `COMMIT` with `da.Describe` (only for `ElectricLine` terminals), and parsed `"95%"` safely in `load_and_verify_contract_xlsx`.
+- **Locked `Rejected_Rows.xlsx` Auto-Fallback (`pmis_profiler.py`):** Automatically saves to a timestamped fallback `.xlsx` with `WARN-DOM-03` if Microsoft Excel locks `Rejected_Rows.xlsx`.
+- **Stale Profile Reset, Guards & In-App Quarantine Viewer (`SvtDockPaneViewModel.cs`, `SvtDockPaneView.xaml`, `DataViewerWindow.xaml`):** Clears `_lastProfileJson` when `ProfilerInputPath` changes; validates `TargetWorkspacePath` before Schema/Verifier runs and `SheetRoutings.Count > 0` before Contract signing; updates `_rejectedXlsxPath` to the actual saved path; adds **`👁 Xem lỗi (ProWindow)`** button on Tab `Profiler` to inspect `Rejected_Rows.xlsx` directly inside ArcGIS Pro; adds `Esc` shortcut hint to `DataViewerWindow`.
+
 ## v1.2.2 — 2026-12-29 (20-Year Principal QA/PM Review & Multi-File UX Hardening)
 ### Fixed & Improved
 - **Cross-Folder Multi-File Inputs (`SvtDockPaneViewModel.cs`, `SvtDockPaneView.xaml`, `excel_viewer.py`, `cli.py`):** Enabled `Multiselect = true` and added **`+ Thêm`** / **`✕`** buttons on Tabs `SQL`, `Excel`, and `Profiler` (`; `-delimited paths), full multi-file pass-through to `sql-inspect`, `sql-export-xlsx`, `excel-inspect`, `excel-export-xlsx`, `pmis-profile`, and `un-load`.

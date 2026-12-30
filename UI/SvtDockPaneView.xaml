@@ -344,6 +344,7 @@
                 </Grid>
                 <WrapPanel Margin="0,7,0,0">
                   <Button Content="Quét kiểm định PMIS" Style="{StaticResource PrimaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding RunProfilerCommand}" Margin="0,0,6,4"/>
+                  <Button Content="👁 Xem lỗi (ProWindow)" Style="{StaticResource SecondaryBtn}" IsEnabled="{Binding IsNotRunning}" Command="{Binding ViewRejectedProWindowCommand}" Margin="0,0,6,4"/>
                   <Button Content="📂 Mở Rejected_Rows.xlsx" Style="{StaticResource SecondaryBtn}" Command="{Binding OpenRejectedXlsxCommand}" Margin="0,0,6,4"/>
                   <Button Content="Tiếp: Mapping →" Style="{StaticResource SecondaryBtn}" Command="{Binding GotoTabCommand}" CommandParameter="4" Margin="0,0,0,4"/>
                 </WrapPanel>
